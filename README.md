@@ -18,10 +18,13 @@
 
 ```sh
 # 1. 安装
-dsh plugin --profile web add dsh-tavily-switch
+dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
 
-# 2. 在 Plugins 页面启用该 bundle，并在卡片里填入 Tavily Key（逗号分隔多个）
-# 3. 重启 / 刷新后，输入框左侧出现 Tavily 开关药丸
+# 2. 把 "dsh-tavily-switch" 加入 ~/.dsh/profiles/web/package.json 的 dsh.profile.bundles
+#    （或直接在 Plugins 页面点 Enable）
+
+# 3. 在 Plugins 页面启用该 bundle，并在卡片里填入 Tavily Key（逗号分隔多个）
+# 4. 重启 / 刷新后，输入框左侧出现 Tavily 开关药丸
 ```
 
 填入 `TAVILY_API_KEYS` 后即可使用。开关默认**开**：`web_search` 立即走 Tavily；关掉则回落官方搜索。
@@ -69,28 +72,48 @@ dsh plugin --profile web add dsh-tavily-switch
 
 ## 安装
 
-### 方式一：npm（发布后）
+### 方式一：GitHub（推荐，当前可用）
+
+```sh
+dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
+```
+
+也可以指定分支或 tag：`github:SuperMrBean/dsh-tavily-switch#v0.1.0`。
+
+### 方式二：本地路径（开发 / 未发布）
+
+```sh
+git clone https://github.com/SuperMrBean/dsh-tavily-switch.git /path/to/dsh-tavily-switch
+dsh plugin --profile web add /path/to/dsh-tavily-switch
+```
+
+### 方式三：npm（发布到 npm 之后才可用）
 
 ```sh
 dsh plugin --profile web add dsh-tavily-switch
 ```
 
-### 方式二：GitHub
+> 目前这个包**还没有发布到 npm**，直接用它会在 `registry.npmjs.org` 上 404。请先用方式一或方式二。
 
-```sh
-dsh plugin --profile web add github:<你的用户名>/dsh-tavily-switch
+### 装完还要启用
+
+`dsh plugin add` 只是把包装进 profile 的 `node_modules`；DSH 只加载 `dsh.profile.bundles` 数组里列出的 bundle。所以装完还要把 `dsh-tavily-switch` 加进 `~/.dsh/profiles/web/package.json`：
+
+```json
+{
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dsh-tavily-switch"
+      ]
+    }
+  }
+}
 ```
 
-### 方式三：本地路径（开发 / 未发布）
-
-```sh
-git clone <仓库地址> /path/to/dsh-tavily-switch
-dsh plugin --profile web add /path/to/dsh-tavily-switch
-```
-
-也可以直接在 **Plugins 页面 → Add plugin** 对话框里输入包名或 GitHub 地址，再点 Install → Enable。
-
-装好并启用后，卡片会渲染在 `dsh-tavily-switch` 这个 bundle 的页面上。
+在 Plugins 页面点 **Enable** 也会完成同样的事。之后重启 / 刷新 DSH，卡片会渲染在 `dsh-tavily-switch` 这个 bundle 的页面上。
 
 ---
 
