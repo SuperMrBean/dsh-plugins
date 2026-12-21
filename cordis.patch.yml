@@ -1,0 +1,18 @@
+# dsh-tavily-switch bundle patch.
+#
+# 1. Pin the web search seam to this plugin's `tavily` provider. The base
+#    `@deepseek-ai/dsh-base` layer pins `searchProvider: deepseek-official`, so
+#    without this override the built-in provider always wins and the Tavily
+#    provider below is never selected. `fetchProvider` is restated unchanged.
+#    When this bundle is disabled on the Plugins page, the patch is not applied
+#    and the seam falls back to the base `deepseek-official` pin.
+# 2. Insert this plugin's host row.
+- id: web
+  name: '@deepseek-ai/dsh-web'
+  config:
+    searchProvider: tavily
+    fetchProvider: http
+
+- insert:
+    - id: dsh-tavily-switch
+      name: 'dsh-tavily-switch'
