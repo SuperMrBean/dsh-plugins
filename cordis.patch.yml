@@ -1,0 +1,13 @@
+# dsh-files-content-search bundle patch.
+#
+# The stock workspace-files client owns the `files` tab type, its tree and its
+# name/path search. This bundle takes that row over with its own client half,
+# which draws the same navigator plus content-search results, while the shared
+# Host `workspaceFiles` Remote and the stock files service stay enabled.
+- id: ui-sidebar-files
+  name: '@deepseek-ai/dsh-client-ui-sidebar-files'
+  disabled: true
+
+- insert:
+    - id: dsh-files-content-search
+      name: 'dsh-files-content-search'
