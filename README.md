@@ -27,13 +27,43 @@ The in-file search runs on the content currently loaded in the preview, so for a
 
 ## Install
 
-From this directory, install the bundle into the `web` profile with **Plugins → Add plugin** or:
+Install the bundle into the `web` profile from GitHub:
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-files-content-search
+dsh plugin --profile web add "github:SuperMrBean/dsh-files-content-search"
 ```
 
-The bundle patch disables the stock `ui-sidebar-files` row and enables `dsh-files-content-search`; disabling or uninstalling the bundle restores the stock sidebar.
+To work on the plugin locally instead, point the profile at a checkout:
+
+```sh
+git clone https://github.com/SuperMrBean/dsh-files-content-search.git /path/to/dsh-files-content-search
+dsh plugin --profile web add /path/to/dsh-files-content-search
+```
+
+Installing only puts the package in the profile's `node_modules`. DSH loads a
+bundle only when its name is listed in the profile's `dsh.profile.bundles`
+array (`~/.dsh/profiles/web/package.json`), so after installing, add it there:
+
+```json
+{
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "dsh-files-content-search"
+      ]
+    }
+  }
+}
+```
+
+The Plugins page's **Enable** action does the same thing. Restart or reload
+DSH afterwards.
+
+The bundle patch disables the stock `ui-sidebar-files` row and enables
+`dsh-files-content-search`; disabling or uninstalling the bundle and removing
+it from `dsh.profile.bundles` restores the stock sidebar.
 
 ## Configuration
 
