@@ -32,7 +32,7 @@ const compatRoot = join(pluginDir, '.compat')
  * table). `0.1.7-rc.1` is omitted because it is the devDependency and the plain
  * `npm test` already runs against it.
  */
-const DEFAULT_VERSIONS = ['0.1.5-rc.3', '0.1.6-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-rc.4', '0.2.2-alpha.2']
+const DEFAULT_VERSIONS = ['0.1.5-rc.3', '0.1.6-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-rc.4', '0.2.2-alpha.2', '0.3.0-rc.4']
 
 /** The dsh packages the plugin imports at runtime plus the ones its tests need. */
 const PACKAGES = [

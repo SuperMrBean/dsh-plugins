@@ -10,7 +10,7 @@
 - 🧰 **5 个直接 Tavily 工具** —— `tavily_search` / `tavily_extract` / `tavily_map` / `tavily_crawl` / `tavily_research`，全部受开关约束。
 - 📊 **用量看板** —— 每个 Key 的 Tavily 用量（`plan_usage` / `plan_limit`）与总计，服务端拉取，Key 不出服务端。
 
-> 兼容 DSH `0.1.7-rc.1`。Node ≥ 22。
+> 兼容 DSH `0.1.5` ~ `0.2.x` 与 `0.3.0-rc.4`。Node ≥ 22。
 
 ---
 
@@ -78,7 +78,7 @@ dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
 dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
 ```
 
-也可以指定分支或 tag：`github:SuperMrBean/dsh-tavily-switch#v0.1.0`。
+也可以指定分支或 tag：`github:SuperMrBean/dsh-tavily-switch#v0.2.0`。
 
 ### 方式二：本地路径（开发 / 未发布）
 
@@ -238,7 +238,7 @@ cordis.patch.yml
 
 ## 兼容性
 
-支持 **DSH `0.1.5` ~ `0.2.x`**，运行环境 Node ≥ 22。
+支持 **DSH `0.1.5` ~ `0.2.x`** 以及 **`0.3.0-rc.4`**，运行环境 Node ≥ 22。
 
 | DSH 版本 | 服务端（开关 / 工具 / API） | 输入框药丸 | Plugins 卡片 | 实测 |
 |---|---|---|---|---|
@@ -247,7 +247,9 @@ cordis.patch.yml
 | `0.1.7-alpha.1` ~ `0.1.7-rc.2` | ✅ | ✅ | ✅ | ✅ `0.1.7-rc.1`、`0.1.7-rc.2` |
 | `0.2.0-rc.1` ~ `0.2.2-alpha.2` | ✅ | ✅ | ✅ | ✅ `0.2.0-rc.2`、`0.2.1-rc.4`、`0.2.2-alpha.2` |
 | 更晚的 `0.2.x`（如 `0.2.9`） | ✅ | ✅ | ✅ | ➖ 闸门放行，未逐一实测 |
-| ≤ `0.1.3-alpha.2` 或 ≥ `0.3.0` | ❌ 闸门拒绝 | — | — | — |
+| `0.3.0-rc.4` | ✅ | ✅ | ✅ | ✅ `0.3.0-rc.4` |
+| 更晚的 `0.3.x` | ✅ | ✅ | ✅ | ➖ 闸门放行，未逐一实测 |
+| ≤ `0.1.3-alpha.2` 或 ≥ `0.4.0` | ❌ 闸门拒绝 | — | — | — |
 
 两点说明：
 
@@ -258,8 +260,8 @@ cordis.patch.yml
 
 ```json
 "peerDependencies": {
-  "@deepseek-ai/dsh-home-paths": "^0.1.5-0 || ^0.2.0-0",
-  "@deepseek-ai/dsh-tools": "^0.1.5-0 || ^0.2.0-0"
+  "@deepseek-ai/dsh-home-paths": "^0.1.5-0 || ^0.2.0-0 || ^0.3.0-rc.4",
+  "@deepseek-ai/dsh-tools": "^0.1.5-0 || ^0.2.0-0 || ^0.3.0-rc.4"
 }
 ```
 
@@ -282,11 +284,12 @@ node scripts/test-compat.mjs 0.1.5-rc.3 0.2.2-alpha.2     # 指定版本
 ▶ 0.2.0-rc.2      ✔ 78/78 passed
 ▶ 0.2.1-rc.4      ✔ 78/78 passed
 ▶ 0.2.2-alpha.2   ✔ 78/78 passed
+▶ 0.3.0-rc.4      ✔ 78/78 passed
 ```
 
 （0.1.5 / 0.1.6 跳过的 1 项是 peer 闸门断言——那两版根本没有这个 API。）
 
-`0.2.x` 是逐个小版本线取最新实测的；比表中更新的 0.2.x 补丁/预发布版本由 peer 闸门放行（`^0.2.0-0` 覆盖 `<0.3.0`），但未逐一跑过。要确认某个具体版本，直接把它传给 `test-compat` 即可。
+`0.2.x` 是逐个小版本线取最新实测的；比表中更新的 0.2.x / 0.3.x 补丁或预发布版本由 peer 闸门放行，但未逐一跑过。要确认某个具体版本，直接把它传给 `test-compat` 即可。
 
 ---
 
