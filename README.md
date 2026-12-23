@@ -1,14 +1,6 @@
-# @lim324/dsh-worktree-panel
+# dsh-worktree-panel
 
-> 源自 [HeathHe/dsh-worktree-panel](https://github.com/HeathHe/dsh-worktree-panel)，scoped 为 `@lim324`。
-
-<p align="center">
-  <a href="https://www.npmjs.com/package/@lim324/dsh-worktree-panel"><img alt="npm version" src="https://img.shields.io/npm/v/@lim324/dsh-worktree-panel?label=npm&color=blue"></a>
-  <a href="https://www.npmjs.com/package/@lim324/dsh-worktree-panel"><img alt="monthly downloads" src="https://img.shields.io/npm/dm/@lim324/dsh-worktree-panel?label=%E6%9C%88%E4%B8%8B%E8%BD%BD&color=brightgreen"></a>
-  <a href="https://github.com/Limsanity/dsh-worktree-panel"><img alt="stars" src="https://img.shields.io/github/stars/Limsanity/dsh-worktree-panel?style=social"></a>
-  <a href="https://github.com/Limsanity/dsh-worktree-panel/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/Limsanity/dsh-worktree-panel?color=orange"></a>
-  <img alt="platform" src="https://img.shields.io/badge/platform-DeepSeek%20Harness%20Web-8A2BE2">
-</p>
+> 基于 [HeathHe/dsh-worktree-panel](https://github.com/HeathHe/dsh-worktree-panel) 与 [Limsanity/dsh-worktree-panel](https://github.com/Limsanity/dsh-worktree-panel) 的增强分支，当前维护仓库：[SuperMrBean/dsh-worktree-panel](https://github.com/SuperMrBean/dsh-worktree-panel)。
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web 界面增加 git worktree 维度的分支管理面板：在官方工作区/会话侧边栏之上，展示 **项目 → 主工作树 / 分支 worktree → 会话**，并保留官方列表的全部原有交互。
 
@@ -18,12 +10,12 @@
 
 ### 安装
 
-**优先：从 npm 安装（推荐）**
+从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add @lim324/dsh-worktree-panel
-# 指定安装版本
-dsh plugin --profile web add @lim324/dsh-worktree-panel@<版本>
+dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel"
+# 指定分支或 tag
+dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel#<分支或tag>"
 ```
 
 装完重启 `dsh web`，工作区侧边栏即出现 worktree 维度。
@@ -31,18 +23,18 @@ dsh plugin --profile web add @lim324/dsh-worktree-panel@<版本>
 ### 升级
 
 ```sh
-dsh plugin --profile web add @lim324/dsh-worktree-panel@<新版本>
+dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel#<分支或tag>"
 # 然后重启 dsh web
 ```
 
-### GitHub 源码安装（需要先 build）
+### 本地源码安装
 
-本项目是 patch 式构建：`lib/client.js` 由 `lib/build.mjs` 在**官方 `@deepseek-ai/dsh-client-ui-workspace` bundle** 上打补丁生成，因此从源码安装前必须先 build。
+仓库已包含构建好的 `lib/client.js`。如果修改了 `lib/build.mjs` 的 patch 点，需要执行 `npm run build` 重新生成。
 
 ```sh
-git clone https://github.com/Limsanity/dsh-worktree-panel.git
+git clone https://github.com/SuperMrBean/dsh-worktree-panel.git
 cd dsh-worktree-panel
-npm run build     # 生成 lib/client.js（需要本机已装 DSH，用于定位官方 ui-workspace bundle）
+npm run build     # 仅在修改 patch 后需要（需要本机已装 DSH，用于定位官方 ui-workspace bundle）
 dsh plugin --profile web add link:/绝对路径/到/dsh-worktree-panel
 ```
 
@@ -61,6 +53,8 @@ dsh plugin --profile web add link:/绝对路径/到/dsh-worktree-panel
 - **悬停卡片** — 悬停主工作树 / 分支 worktree 行（以及原有工作区行）显示名称、目录、创建时间，点卡片复制完整路径
 - **一键收起** — Workspaces 标题栏的「收起全部」（^^ 图标）：一次折叠所有 workspace 分组、所有主/分支 worktree 行和各段「展开其余 N 个会话」
 - **一键创建** — 底部「＋ 分支 → 创建 worktree」为未建 worktree 的分支一键创建（可选新建分支）
+- **创建 worktree 后的会话行为可配置** — 默认（`enter-current`）把**当前会话**的工作目录切到新 worktree，保留当前对话和上下文且不新建会话；可在「插件 → `dsh-worktree-panel` 详情页 → 创建 worktree 后」改为 `new-session`，恢复旧行为（在当前目录保留原会话，另在 worktree 中新建会话）
+- **创建前自动拉取远端** — 创建 worktree 前先执行 `git fetch --prune <remote>`；新分支默认基于基准分支最新的远端跟踪提交（优先 upstream，其次 `<remote>/<branch>`），不会强制改动主工作树的本地分支。已有分支在可无损快进时会先快进到其 upstream；找不到远端时仍可直接基于本地提交创建
 - **临时会话入口** — 侧栏 tab 下方常驻一行「临时会话 / misc」：以前开临时聊天要先展开 misc 分组、再点分组行上的「+ 新会话」，现在点这一行即可直接在 `misc` 工作区开会话。目标工作区按标题（大小写不敏感）或目录名匹配 `misc`；找不到时入口置灰并提示，绝不会把会话开进别的工作区
 - **落盘位置可配置** — 默认项目内 `.dsh/workspaces/`，或改为全局目录，或 `@sibling` 模式（建在主工作树同级 `<项目名>-<分支名>`）；更改时自动检测并批量迁移已有 worktree（跳过有未提交改动 / 活跃会话的）
 - **零侵入** — 非 git 工作区保持官方原样，不显示任何 worktree UI
@@ -69,7 +63,7 @@ dsh plugin --profile web add link:/绝对路径/到/dsh-worktree-panel
 
 ## AI 工具
 
-插件向 DSH 智能体（agent）注册四个可直接调用的工具，让它能在一次对话里自动匹配已有工作区、派发新会话，或创建 / 清理「独立分支上的新会话」，无需你手动找目录、再开新会话、再重述任务。
+插件向 DSH 智能体（agent）注册五个可直接调用的工具，让它能在一次对话里自动匹配已有工作区、派发新会话，或创建 / 清理 worktree，无需你手动找目录、再开新会话、再重述任务。`worktree_task` 默认会把当前会话切入新 worktree；`worktree_session` 仍是在已有目录下新建会话。
 
 ### 按需求自动匹配已有工作区 / worktree
 
@@ -115,7 +109,12 @@ agent 会先调用 `worktree_list`，结合项目名、分支名和已有会话�
   "branch": "可选，英文连字符命名", "kind": "可选，fix | feature", "base": "可选，基于的分支" }
 ```
 
-- 为 `repo` 创建分支 + git worktree，把该目录注册为工作区，并**在其下新建一个 DSH 会话、注入 `task` 让其开始工作**（后台运行，用默认模型/预设）。
+- 为 `repo` 创建分支 + git worktree，并把该目录注册为工作区。
+- 创建前会拉取相关远端（`git fetch --prune`）：新分支默认基于基准分支最新的远端跟踪提交；`base` 省略时使用主工作树当前分支的 upstream，传 `HEAD` 可显式基于当前本地提交。主工作树的本地分支不会被强行改写。
+- 创建方式由插件设置 `worktreeTaskMode` 决定：
+  - `enter-current`（默认）：把**当前会话**的工作目录切到新 worktree，保留当前对话和上下文，**不新建会话**；`task` 仅用于工具结果摘要。
+  - `new-session`：旧行为，在 worktree 中新建一个 DSH 会话，注入 `task` 并后台运行（默认模型/预设）。
+- 可在 Web 的「插件 → `dsh-worktree-panel` 详情页 → 创建 worktree 后」切换；切换后无需重启。
 - 分支名自动生成**英文小写、连字符（kebab）命名**：修复类 `fix/<name>`，功能类 `feature/<name>`（如「修复登录页偶发崩溃」→ `fix/login-page-crash`）。传了 `branch` 则优先沿用。
 
 ### `worktree_remove`
@@ -134,8 +133,8 @@ agent 会先调用 `worktree_list`，结合项目名、分支名和已有会话�
 
 | 输入 | 输入框变成 | 效果 |
 |---|---|---|
-| `/wtfix` + 空格 | `创建 worktree 修复：` | 接着输入问题 → agent 调 `worktree_task` → `fix/<kebab>` 分支 + 新会话 |
-| `/wtfeat` + 空格 | `创建 worktree 实现：` | 接着输入功能 → agent 调 `worktree_task` → `feature/<kebab>` 分支 + 新会话 |
+| `/wtfix` + 空格 | `创建 worktree 修复：` | 接着输入问题 → agent 调 `worktree_task` → `fix/<kebab>` 分支；默认当前会话进入新 worktree |
+| `/wtfeat` + 空格 | `创建 worktree 实现：` | 接着输入功能 → agent 调 `worktree_task` → `feature/<kebab>` 分支；默认当前会话进入新 worktree |
 
 也可以输入 `/` 从候选菜单里选 `wtfix` / `wtfeat`，或直接 `/wtfix <任务>` 回车（前缀会自动替换成 `创建 worktree 修复：`）。
 

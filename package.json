@@ -1,7 +1,15 @@
 {
-  "name": "@lim324/dsh-worktree-panel",
+  "name": "dsh-worktree-panel",
   "description": "Worktree + git branch management panel for the DSH Web GUI: orca-style project -> worktree -> sessions tree in the sidebar, with branch/worktree create, open and cleanup backed by real git worktrees and the DSH workspace registry.",
-  "version": "0.1.5",
+  "version": "0.2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SuperMrBean/dsh-worktree-panel.git"
+  },
+  "homepage": "https://github.com/SuperMrBean/dsh-worktree-panel#readme",
+  "bugs": {
+    "url": "https://github.com/SuperMrBean/dsh-worktree-panel/issues"
+  },
   "scripts": {
     "build": "node lib/build.mjs",
     "test": "node test/host-tools.mjs && node test/client-smoke.mjs && node test/render-test.mjs",
@@ -26,6 +34,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-settings-general"
       ],
