@@ -1,6 +1,6 @@
 {
   "name": "dsh-files-content-search",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Content search in DeepSeek Harness's native workspace files sidebar: group matches by file, show matched lines with highlighted hits, and open the file at the match.",
   "private": true,
   "type": "module",
@@ -23,7 +23,8 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {

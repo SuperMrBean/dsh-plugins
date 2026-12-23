@@ -2,6 +2,8 @@
 
 A DeepSeek Harness plugin that extends the **native workspace files sidebar search** to search file contents, not just file names.
 
+Requires DSH `0.3.0-rc.4` (0.3.x) and Node.js 22 or newer.
+
 The stock `files` sidebar is replaced by this bundle's fork of the shipped workspace-files client. The search field, hidden-entry toggle, exclusion rules, `.gitignore` switch, tree, preview navigation, and sidebar seats stay in place; the results area now groups content hits by file and draws each matched line with the query highlighted.
 
 ## Behavior

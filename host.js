@@ -246,22 +246,11 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: ROUTE,
+    // DSH 0.3 authenticates protected routes before the handler runs. Let the
+    // WebServer enforce the required owner session instead of re-checking the
+    // removed connection.requestRejection API inside the handler.
+    auth: 'required',
     handler: async (req, res) => {
-      const connection = ctx.get('connection')
-      if (connection === undefined || typeof connection.requestRejection !== 'function') {
-        sendJson(res, 503, failure('files-content-search/unavailable', 'Connection authorization is unavailable'))
-        return
-      }
-      let rejection
-      try {
-        rejection = connection.requestRejection(req)
-      } catch {
-        rejection = 403
-      }
-      if (rejection !== undefined) {
-        sendJson(res, rejection, failure('files-content-search/forbidden', 'Request is not authorized'))
-        return
-      }
       if (req.method !== 'POST') {
         sendJson(res, 405, failure('gateway/bad-request', 'Only POST is accepted'))
         return
