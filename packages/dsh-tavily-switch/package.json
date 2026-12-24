@@ -1,0 +1,60 @@
+{
+  "name": "dsh-tavily-switch",
+  "version": "0.2.0",
+  "description": "Tavily-backed search switch for DeepSeek Harness: multiple API keys with quota-aware failover, an on/off switch between Tavily and the built-in DeepSeek provider, and a usage dashboard on the Plugins page.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./lib/client.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "node --test 'test/**/*.test.js'",
+    "test:compat": "node scripts/test-compat.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "tavily",
+    "web-search",
+    "search-provider"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-home-paths": "^0.1.5-0 || ^0.2.0-0 || ^0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "^0.1.5-0 || ^0.2.0-0 || ^0.3.0-rc.4"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-base": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.4",
+    "js-yaml": "^4.2.0"
+  }
+}
