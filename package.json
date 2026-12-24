@@ -55,5 +55,8 @@
     "files",
     "search",
     "content-search"
-  ]
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-util-ripgrep": "0.3.0-rc.4"
+  }
 }

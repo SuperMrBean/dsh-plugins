@@ -1,6 +1,6 @@
-# Workspace content search
+# dsh-files-content-search
 
-A DeepSeek Harness plugin that extends the **native workspace files sidebar search** to search file contents, not just file names.
+`dsh-files-content-search` is a DeepSeek Harness plugin that extends the **native workspace files sidebar search** to search file contents, not just file names.
 
 Requires DSH `0.3.0-rc.4` (0.3.x) and Node.js 22 or newer.
 
