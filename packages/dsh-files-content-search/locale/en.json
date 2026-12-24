@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "dsh-files-content-search",
+    "description": "Extends the native workspace files sidebar search to match file contents, with grouped highlighted lines and open-at-line results, and adds an in-file find bar to the document preview header."
+  }
+}
