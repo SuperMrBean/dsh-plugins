@@ -26,11 +26,12 @@ await writeFile(join(dshHome, "worktree-panel.json"), JSON.stringify({
   repos: [{ name: "demo-app", path: repo }],
 }))
 
-const { handleGetConfig, handleWorktreeTask, handoffRecords } = await import(`../lib/index.js?host-fork=${Date.now()}`)
+const { handleGetConfig, handleWorktreeTask, handoffRecords, retryHandoff, HANDOFFS_PATH } = await import(`../lib/index.js?host-fork=${Date.now()}`)
 
 const attached = []
 const forkCalls = []
 const createdFromData = []
+const createdFresh = []
 const followups = []
 const disposedChildren = []
 const wdCalls = []
@@ -122,6 +123,19 @@ const agents = {
       dispose: async () => { disposedChildren.push(data.childId) },
     }
   },
+  create: async (options) => {
+    createdFresh.push(options)
+    const id = String(options.sessionId)
+    return {
+      agent: {
+        id,
+        session: { id },
+        whenIdle: async () => {},
+        followup: (message) => followups.push({ childId: id, message }),
+      },
+      dispose: async () => { disposedChildren.push(id) },
+    }
+  },
 }
 const ctx = {
   sessionQuery,
@@ -147,13 +161,17 @@ const ctx = {
 const settleUntil = async (predicate) => {
   for (let i = 0; i < 100; i++) {
     if (predicate()) return
-    await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setTimeout(resolve, 5))
   }
   assert.fail("handoff did not settle: " + JSON.stringify(handoffRecords()))
 }
 
 try {
   assert.equal((await handleGetConfig(ctx)).worktreeTaskMode, "fork")
+  await assert.rejects(
+    handleWorktreeTask(ctx, { repo: "demo-app", task: "未确认分支名不应创建" }, { agent: currentAgent }),
+    /请先在对话中与用户确认分支名/,
+  )
   const branch = "feature/context-handoff"
   const target = join(repo, ".dsh", "workspaces", branch)
   const result = await handleWorktreeTask(ctx, { repo: "demo-app", task: "实现已经确认的方案", branch }, { agent: currentAgent })
@@ -180,7 +198,7 @@ try {
   assert.equal(existsSync(join(repo, ".dsh", "workspaces", "feature/should-not-exist")), false)
 
   releaseIdle()
-  await settleUntil(() => handoffRecords().some((record) => record.status === "started" || record.status === "failed"))
+  await settleUntil(() => observationDisposals >= 1 && handoffRecords().some((record) => record.status === "started" || record.status === "failed"))
   records = handoffRecords()
   assert.equal(records[0].status, "started", records[0].error)
   assert.equal(forkCalls.length, 1)
@@ -229,6 +247,44 @@ try {
   assert.equal(createdFromData.length, 2)
   assert.deepEqual(disposedChildren, [attachFailure.sessionId], "unattached child must be disposed")
   assert.equal(followups.length, 1, "failed child must not receive the implementation task")
+  assert.equal(existsSync(HANDOFFS_PATH), true, "the handoff journal must be durable")
+  failAttach = false
+  await retryHandoff(ctx, attachFailure.sessionId)
+  await settleUntil(() => followups.length === 2 && handoffRecords().find((record) => record.sessionId === attachFailure.sessionId)?.status === "started")
+  const retried = handoffRecords().find((record) => record.sessionId === attachFailure.sessionId)
+  assert.equal(retried.status, "started")
+  assert.equal(retried.error, undefined)
+  assert.equal(forkCalls.length, 3, "retry reuses the failed handoff child id")
+  assert.equal(forkCalls[2].childId, attachFailure.sessionId)
+  assert.equal(createdFromData.length, 3)
+  assert.match(JSON.stringify(followups[1].message), /attach 失败也不应留下运行中的子 agent/)
+
+  // "summary" and "blank" create fresh sessions in the worktree instead of
+  // copying the complete log; both still bind the worktree workspace.
+  sourcePresetUnavailable = false
+  events = [
+    { seq: 0, type: "turn/start", data: { turn: 1 } },
+    { seq: 1, type: "user/message", surfaceOp: "append", data: { message: { content: [{ type: "text", text: "请把导出按钮做成异步任务" }] } } },
+    { seq: 2, type: "assistant/message", data: { message: { content: [{ type: "text", text: "方案已确认：新增导出任务接口和进度展示" }] } } },
+    { seq: 3, type: "turn/end", data: { turn: 1, reason: "completed" } },
+  ]
+  const summaryBranch = "feature/summary-handoff"
+  await handleWorktreeTask(ctx, { repo: "demo-app", task: "实现已确认的导出方案", branch: summaryBranch, contextMode: "summary" }, { agent: currentAgent })
+  await settleUntil(() => handoffRecords().some((record) => record.branch === summaryBranch && record.status === "started"))
+  assert.equal(createdFresh.length, 1, "summary mode starts a fresh session, not a full fork")
+  assert.equal(createdFresh[0].meta.agentPreset, "source-preset")
+  assert.equal(forkCalls.length, 3, "summary mode does not call data.fork")
+  const summaryPrompt = JSON.stringify(followups.at(-1).message)
+  assert.match(summaryPrompt, /请把导出按钮做成异步任务/)
+  assert.match(summaryPrompt, /实现已确认的导出方案/)
+
+  const blankBranch = "feature/blank-handoff"
+  await handleWorktreeTask(ctx, { repo: "demo-app", task: "从零实现另一个方案", branch: blankBranch, contextMode: "blank" }, { agent: currentAgent })
+  await settleUntil(() => handoffRecords().some((record) => record.branch === blankBranch && record.status === "started"))
+  assert.equal(createdFresh.length, 2)
+  const blankPrompt = JSON.stringify(followups.at(-1).message)
+  assert.match(blankPrompt, /空白实施会话/)
+  assert.doesNotMatch(blankPrompt, /请把导出按钮做成异步任务/)
 
   // A removed source preset must fail closed rather than silently applying a
   // different default composition to an inherited conversation.
@@ -239,9 +295,10 @@ try {
   await settleUntil(() => handoffRecords().some((record) => record.branch === missingPresetBranch && record.status === "failed"))
   const missingPreset = handoffRecords().find((record) => record.branch === missingPresetBranch)
   assert.match(missingPreset.error, /无法恢复来源会话的 agent preset「source-preset」/)
-  assert.equal(forkCalls.length, 2, "no child data is forked with a different preset")
-  assert.equal(createdFromData.length, 2)
-  assert.equal(followups.length, 1)
+  assert.equal(forkCalls.length, 3, "no child data is forked with a different preset")
+  assert.equal(createdFromData.length, 3)
+  assert.equal(createdFresh.length, 2)
+  assert.equal(followups.length, 4)
   console.log("host fork handoff test OK: default forks after idle into worktree workspace; guards and failure status")
 } finally {
   await rm(temp, { recursive: true, force: true })

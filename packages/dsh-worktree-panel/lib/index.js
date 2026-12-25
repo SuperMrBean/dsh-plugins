@@ -10,7 +10,7 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { existsSync, statSync } from "node:fs"
-import { mkdir, readFile, writeFile, readdir, realpath } from "node:fs/promises"
+import { mkdir, readFile, writeFile, readdir, realpath, rename } from "node:fs/promises"
 import { join, basename, dirname, isAbsolute } from "node:path"
 import { homedir } from "node:os"
 import { randomUUID } from "node:crypto"
@@ -22,6 +22,7 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm"
 const execFileAsync = promisify(execFile)
 const MANIFEST_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel.json")
 const GROUPS_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel-groups.json")
+const HANDOFFS_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel-handoffs.json")
 /** Chrome-like group palette; the file stores the key, the client renders the hex. */
 const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"]
 const API_PREFIX = "/api/dsh-worktree"
@@ -31,7 +32,7 @@ const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "s
 
 const GUIDANCE = "本机已安装 dsh-worktree-panel 插件（DSH Web GUI 的 worktree 分支管理面板）：为 git 项目增加 worktree 维度——项目组内展示主工作树与各分支 worktree，可创建/删除 worktree、切换主分支。worktree 默认存于 <项目>/.dsh/workspaces/，可在设置中改为全局路径。用户提到「worktree 面板 / 分支管理」时即指本插件。"
 
-const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；否则自动按此规则生成，并在调用时把 branch 传进去。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。"
+const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\nFork 模式创建前必须在对话中确认分支名：必须显式传 branch，不允许静默自动生成。contextMode 可选：full（默认，完整继承已完成上下文）、summary（只带最近对话摘录，节省上下文）、blank（新空白实施会话）。交接状态卡会展示等待/创建/失败并允许重试；失败不会重复创建分支。旧的 enter-current 会话如果要修正官方工作区归属，用 worktree_convert_session（可选 sessionId，默认当前会话；可带 task/contextMode）：保留原会话作为讨论记录，本轮结束后 fork 新实施会话绑定正确的 worktree 工作区。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；fork 模式缺 branch 时必须先向用户确认，不能静默生成；兼容模式才自动生成。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。完成一次需求建议用面板行上的 ✓ 或 worktree_remove 前先确认已合并状态、归档会话和分支保留选择。"
 
 // ---------------------------------------------------------------------------
 // git helpers
@@ -1294,7 +1295,137 @@ async function handleRemoveWorktree(ctx, body) {
       /* keep the registry entry if cleanup fails */
     }
   }
+  await loadHandoffs()
+  let handoffJournalChanged = false
+  for (const finished of Array.from(handoffsBySession.values())) {
+    if (finished.repo === repo.name && finished.branch === branch) {
+      handoffsBySession.delete(finished.sessionId)
+      handoffJournalChanged = true
+    }
+  }
+  if (handoffJournalChanged) await persistHandoffs()
   return [200, { ok: true }]
+}
+
+/** Preflight for the finish-requirement flow: merge state, dirty state, running sessions. */
+async function handleFinishPreview(ctx, body) {
+  const manifest = await loadManifestSeeded(ctx)
+  const repo = manifest.repos.find((r) => r.name === body.repo)
+  if (!repo) return [404, { error: `未找到项目：${body.repo}` }]
+  const branch = String(body.branch ?? "")
+  if (!BRANCH_NAME_RE.test(branch)) return [400, { error: `非法分支名：${branch}` }]
+  const root = await gitCommonRoot(repo.path)
+  if (root === null) return [400, { error: `项目不是有效的 git 仓库：${repo.path}` }]
+  const wts = await listWorktrees(root)
+  const wt = wts.find((w) => w.branch === branch || basename(w.path) === branch)
+  if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
+  const state = await porcelainState(wt.path)
+  const sessions = await sessionMap(ctx)
+  const inside = sessionsUnder(sessions.byCwd, await canonical(wt.path))
+  const head = await currentBranchRef(root)
+  const merged = head.branch
+    ? (await git(["merge-base", "--is-ancestor", branch, head.branch], root)).ok
+    : false
+  return [200, {
+    branch,
+    dirty: state.dirty,
+    ahead: state.ahead,
+    behind: state.behind,
+    upstream: state.upstream,
+    merged,
+    mainBranch: head.branch ?? null,
+    sessionCount: inside.length,
+    runningSessions: inside.filter((session) => session.running).map((session) => ({ id: session.id, title: session.title })),
+  }]
+}
+
+/**
+ * Finish a requirement's worktree in one step: refuse active sessions, honor
+ * dirty-worktree force confirmation, optionally archive its sessions, remove
+ * the worktree/workspace, and optionally delete a merged local branch.
+ */
+async function handleFinishWorktree(ctx, body) {
+  const manifest = await loadManifestSeeded(ctx)
+  const repo = manifest.repos.find((r) => r.name === body.repo)
+  if (!repo) return [404, { error: `未找到项目：${body.repo}` }]
+  const branch = String(body.branch ?? "")
+  if (!BRANCH_NAME_RE.test(branch)) return [400, { error: `非法分支名：${branch}` }]
+  const root = await gitCommonRoot(repo.path)
+  if (root === null) return [400, { error: `项目不是有效的 git 仓库：${repo.path}` }]
+  const wts = await listWorktrees(root)
+  const wt = wts.find((w) => w.branch === branch || basename(w.path) === branch)
+  if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
+  const sessions = await sessionMap(ctx)
+  const inside = sessionsUnder(sessions.byCwd, await canonical(wt.path))
+  const running = inside.filter((session) => session.running)
+  const busy = new Map(running.map((session) => [session.id, { id: session.id, title: session.title, activity: ["turn"] }]))
+  if (typeof ctx.waterfall === "function") {
+    for (const session of inside) {
+      try {
+        const activity = await ctx.waterfall("workspace/session-activity", { sessionId: SessionId(session.id) }, () => Promise.resolve([]))
+        if (activity.length > 0) busy.set(session.id, { id: session.id, title: session.title, activity: activity.map((item) => item.kind) })
+      } catch {
+        /* preview is advisory; finish performs the fail-closed check */
+      }
+    }
+  }
+  if (busy.size > 0) {
+    return [409, {
+      error: `仍有 ${busy.size} 个会话正在该 worktree 中运行或持有后台工作，请先结束它们：${Array.from(busy.values()).map((session) => session.title).join("、")}`,
+      runningSessions: Array.from(busy.values()),
+    }]
+  }
+  const state = await porcelainState(wt.path)
+  if (state.dirty != null && state.dirty > 0 && body.force !== true) {
+    return [409, { error: `worktree 有 ${state.dirty} 个未提交改动；请先提交，或确认强制清理` }]
+  }
+  const head = await currentBranchRef(root)
+  const merged = head.branch
+    ? (await git(["merge-base", "--is-ancestor", branch, head.branch], root)).ok
+    : false
+  if (body.deleteBranch === true && !merged) {
+    return [409, { error: `分支「${branch}」尚未合并到 ${head.branch ?? "主分支"}，不能自动删除；可先只移除 worktree 并保留分支` }]
+  }
+  let archived = 0
+  if (body.archiveSessions === true) {
+    for (const session of inside) {
+      try {
+        await ctx.workspaceRegistry.archiveSession(SessionId(session.id))
+        archived++
+      } catch (error) {
+        return [409, {
+          error: `归档会话失败，未移除 worktree：${String(error?.message ?? error)}`,
+          runningSessions: [{ id: session.id, title: session.title }],
+        }]
+      }
+    }
+  }
+  const [code, payload] = await handleRemoveWorktree(ctx, { repo: repo.name, branch, force: body.force === true })
+  if (code < 200 || code >= 300) return [code, payload]
+  let branchDeleted = false
+  let warning = null
+  if (body.deleteBranch === true && merged) {
+    const removed = await git(["branch", "-d", branch], root)
+    if (removed.ok) branchDeleted = true
+    else warning = `worktree 已移除，但删除分支失败：${removed.error}`
+  }
+  // Drop retry entries for a worktree that intentionally no longer exists.
+  let journalChanged = false
+  for (const rec of Array.from(handoffsBySession.values())) {
+    if (rec.repo === repo.name && rec.branch === branch) {
+      handoffsBySession.delete(rec.sessionId)
+      journalChanged = true
+    }
+  }
+  if (journalChanged) await persistHandoffs()
+  invalidateTreeCache()
+  return [200, {
+    ok: true,
+    archivedSessions: archived,
+    branchDeleted,
+    merged,
+    ...(warning !== null ? { warning } : {}),
+  }]
 }
 
 /**
@@ -1622,14 +1753,185 @@ function waitForSourceIdle(sourceAgent) {
 }
 
 /** Recent parent → implementation-session handoffs, exposed in /tree for the client. */
-const handoffsBySession = new Map()
-const pendingHandoffParents = new Set()
-function handoffRecords(now = Date.now()) {
-  for (const [id, record] of handoffsBySession) {
-    if (now - record.createdAt > 24 * 60 * 60 * 1000) handoffsBySession.delete(id)
+// Share this state across plugin module reloads in the same Host process, so a
+// hot-reloaded panel can see the old instance's in-flight handoff and cannot
+// start the same child id twice. Across a real process restart the journal file
+// is the source of truth.
+const HANDOFF_RUNTIME_KEY = Symbol.for("dsh.worktree-panel.handoff-runtime.v1")
+const handoffRuntime = globalThis[HANDOFF_RUNTIME_KEY] ??= {
+  records: new Map(),
+  pendingParents: new Set(),
+  active: new Map(),
+  loadPromise: null,
+  persistChain: Promise.resolve(),
+}
+const handoffsBySession = handoffRuntime.records
+const pendingHandoffParents = handoffRuntime.pendingParents
+const HANDOFF_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+
+function normalizeHandoffRecord(raw) {
+  if (!raw || typeof raw !== "object") return null
+  const parentSessionId = String(raw.parentSessionId ?? "")
+  const sessionId = String(raw.sessionId ?? "")
+  if (parentSessionId === "" || sessionId === "") return null
+  const createdAt = Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now()
+  const status = ["scheduled", "forking", "ready", "started", "failed"].includes(raw.status) ? raw.status : "failed"
+  return {
+    parentSessionId,
+    sessionId,
+    repo: String(raw.repo ?? ""),
+    branch: String(raw.branch ?? ""),
+    path: String(raw.path ?? ""),
+    workspaceId: raw.workspaceId == null ? null : String(raw.workspaceId),
+    task: String(raw.task ?? ""),
+    contextMode: ["full", "summary", "blank"].includes(raw.contextMode) ? raw.contextMode : "full",
+    ...(typeof raw.digest === "string" ? { digest: raw.digest } : {}),
+    status,
+    ...(typeof raw.error === "string" && raw.error !== "" ? { error: raw.error } : {}),
+    createdAt,
+    updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : createdAt,
   }
-  while (handoffsBySession.size > 100) handoffsBySession.delete(handoffsBySession.keys().next().value)
+}
+
+/**
+ * Load the durable handoff journal once per Host plugin lifetime. The branch
+ * and worktree are created before the fork runs, so losing this record across
+ * a plugin reload would strand a worktree with no implementation session.
+ */
+function loadHandoffs() {
+  if (handoffRuntime.loadPromise !== null) return handoffRuntime.loadPromise
+  handoffRuntime.loadPromise = (async () => {
+    try {
+      const data = JSON.parse(await readFile(HANDOFFS_PATH, "utf8"))
+      for (const raw of Array.isArray(data?.records) ? data.records : []) {
+        const record = normalizeHandoffRecord(raw)
+        if (record !== null) handoffsBySession.set(record.sessionId, record)
+      }
+    } catch {
+      /* no journal yet, or unreadable: start empty */
+    }
+    return handoffsBySession
+  })()
+  return handoffRuntime.loadPromise
+}
+
+function persistHandoffs() {
+  const snapshot = JSON.stringify({ version: 1, records: Array.from(handoffsBySession.values()) }, null, 2) + "\n"
+  handoffRuntime.persistChain = handoffRuntime.persistChain.then(async () => {
+    await mkdir(dirname(HANDOFFS_PATH), { recursive: true })
+    const temporary = HANDOFFS_PATH + "." + process.pid + ".tmp"
+    await writeFile(temporary, snapshot)
+    await rename(temporary, HANDOFFS_PATH)
+  }).catch((error) => {
+    console.warn("dsh-worktree-panel: failed to persist handoff journal:", String(error?.message ?? error))
+  })
+  return handoffRuntime.persistChain
+}
+
+function handoffRecords(now = Date.now()) {
+  let changed = false
+  for (const [id, record] of handoffsBySession) {
+    if (now - record.createdAt > HANDOFF_RETENTION_MS) {
+      handoffsBySession.delete(id)
+      changed = true
+    }
+  }
+  while (handoffsBySession.size > 200) {
+    handoffsBySession.delete(handoffsBySession.keys().next().value)
+    changed = true
+  }
+  if (changed) void persistHandoffs()
   return Array.from(handoffsBySession.values(), (record) => ({ ...record }))
+}
+
+/** Compact text of recent user/assistant messages for the "summary" handoff. */
+function handoffMessageText(event) {
+  if (event?.type !== "user/message" && event?.type !== "assistant/message") return ""
+  const data = event.data ?? {}
+  const collect = (value, depth) => {
+    if (depth > 5 || value == null) return ""
+    if (typeof value === "string") return value
+    if (Array.isArray(value)) return value.map((item) => collect(item, depth + 1)).filter(Boolean).join("\n")
+    if (typeof value === "object") {
+      if (value.type === "text" && typeof value.text === "string") return value.text
+      if (value.content !== undefined) return collect(value.content, depth + 1)
+      if (value.message !== undefined) return collect(value.message, depth + 1)
+    }
+    return ""
+  }
+  return collect(data.message ?? data.content ?? data.text, 0).trim()
+}
+
+function handoffDigest(events) {
+  const lines = []
+  for (const event of events) {
+    const text = handoffMessageText(event).replace(/\s+/g, " ").trim()
+    if (text === "") continue
+    lines.push(`${event.type === "user/message" ? "用户" : "助手"}：${text.slice(0, 1800)}`)
+  }
+  return lines.slice(-12).join("\n").slice(-12000)
+}
+
+function buildHandoffPrompt(record, digest) {
+  const context = record.contextMode === "blank"
+    ? "这是在该 worktree 中新建的空白实施会话，不继承之前的讨论历史。"
+    : record.contextMode === "summary"
+      ? `以下是从原讨论自动摘录的最近已完成对话，不是完整历史：\n${digest}`
+      : "继承的对话已经包含需求与方案。"
+  return [
+    "你正在新 worktree 中接手需求并继续实施。",
+    `来源会话：${record.parentSessionId}`,
+    `项目：${record.repo}`,
+    `分支：${record.branch}`,
+    `worktree 目录：${record.path}`,
+    `工作区：${record.workspaceId ?? "(未注册)"}`,
+    `交接标识：${record.sessionId}`,
+    "",
+    context,
+    "下面是在新 worktree 中要执行的任务：",
+    record.task,
+    "",
+    "请确认当前工作目录是上述 worktree，然后直接继续实施；不要回到主工作树修改文件，也不要重复已经完成的讨论。",
+  ].join("\n")
+}
+
+async function handoffChildExists(ctx, childId) {
+  const id = SessionId(String(childId))
+  if (ctx.get("agents")?.get?.(id) || ctx.get("sessions")?.get?.(id)) return true
+  try {
+    const records = await ctx.get("sessionQuery").listSessions()
+    return records.some((record) => String(record?.header?.id ?? record?.id ?? "") === String(id))
+  } catch {
+    return false
+  }
+}
+
+/** Whether the child's durable log already contains this handoff's task prompt. */
+async function handoffPromptAlreadyQueued(ctx, childId, marker) {
+  const observation = await ctx.get("sessionQuery").observeSession(SessionId(String(childId)))
+  try {
+    const events = await observation.data.readEvents()
+    return events.some((event) => handoffMessageText(event).includes("交接标识：" + marker))
+  } finally {
+    observation?.[Symbol.dispose]?.()
+  }
+}
+
+/** Re-open an already persisted handoff child after a crash or retry. */
+async function resumeHandoffChild(ctx, childId, selection) {
+  const agents = ctx.get("agents")
+  const id = SessionId(String(childId))
+  const live = agents.get(id)
+  if (live) return live
+  let persistedPresetId
+  let observation
+  try {
+    observation = await ctx.get("sessionQuery").observeSession(id)
+    persistedPresetId = observation.projections?.values?.agentPreset ?? observation.header.agentPreset
+  } finally {
+    observation?.[Symbol.dispose]?.()
+  }
+  return await resumeContinuationAgent(ctx, id, persistedPresetId, selection)
 }
 
 /**
@@ -1639,64 +1941,141 @@ function handoffRecords(now = Date.now()) {
  * worktree workspace gives the correct official ownership (unlike
  * workingDirectory.set, which cannot re-home an existing Session).
  */
-async function completeForkHandoff(ctx, { sourceId, sourceAgent, childId, target, workspaceObj, task, repoName, branch, workspaceId }) {
-  const record = handoffsBySession.get(String(childId))
+/** One active completion per child id across hot reloads of this plugin. */
+function completeForkHandoff(ctx, recordOrId, sourceAgent = null) {
+  const key = typeof recordOrId === "string" ? recordOrId : String(recordOrId?.sessionId ?? "")
+  if (key === "") return Promise.resolve()
+  const running = handoffRuntime.active.get(key)
+  if (running) return running
+  const task = completeForkHandoffInner(ctx, recordOrId, sourceAgent).finally(() => {
+    if (handoffRuntime.active.get(key) === task) handoffRuntime.active.delete(key)
+  })
+  handoffRuntime.active.set(key, task)
+  return task
+}
+
+async function completeForkHandoffInner(ctx, recordOrId, sourceAgent = null) {
+  const record = typeof recordOrId === "string" ? handoffsBySession.get(recordOrId) : recordOrId
+  if (!record) return
+  const sourceId = SessionId(String(record.parentSessionId))
+  const childId = SessionId(String(record.sessionId))
+  const target = String(record.path)
   let observation = null
   let childHandle = null
   let handedOff = false
+  pendingHandoffParents.add(String(sourceId))
   try {
-    await waitForSourceIdle(sourceAgent)
+    if (sourceAgent) await waitForSourceIdle(sourceAgent)
+    else {
+      const liveParent = ctx.get("agents")?.get?.(sourceId)
+      if (liveParent?.status === "running") await waitForSourceIdle(liveParent)
+    }
+    record.status = "forking"
+    delete record.error
+    record.updatedAt = Date.now()
+    await persistHandoffs()
+    invalidateTreeCache()
     const sessionQuery = ctx.get("sessionQuery")
     const agents = ctx.get("agents")
     if (typeof sessionQuery?.observeSession !== "function" || typeof agents?.createFromData !== "function") {
       throw new Error("当前 DSH 不支持带上下文的会话交接（缺少 session fork 能力）")
     }
-    observation = await sessionQuery.observeSession(sourceId)
-    const events = await observation.data.readEvents()
-    const at = latestCompletedPrefixBoundary(events)
-    if (at === undefined) throw new Error("当前讨论会话还没有已完成的轮次可供交接")
     const selection = modelSelectionFor(ctx, null)
     if (!selection) throw new Error("无法确定模型：请先配置默认模型")
-    // The header records the preset the Session was created with. A user may
-    // switch presets later, so prefer the live/prepared projection just as
-    // DSH's own fork controller does.
-    const projectedPreset = observation.projections?.values?.agentPreset
-    const sourcePreset = projectedPreset !== undefined ? projectedPreset : observation.header.agentPreset
-    const { presets, presetId } = await presetSelectionFor(ctx, sourcePreset, true)
-    const childData = await observation.data.fork(childId, {
-      at,
-      meta: { cwd: target, ...(presetId !== null ? { agentPreset: presetId } : {}) },
-    })
-    childHandle = await agents.createFromData(childData, {
-      mode: "create",
-      agentOptions: { provider: selection.provider, model: selection.model },
-      setup: async (agentCtx) => {
-        await configureAgent(agentCtx, selection, presets, presetId)
-      },
-    })
-    const childAgent = childHandle.agent
+    let childAgent = null
+    let digest = typeof record.digest === "string" ? record.digest : ""
+    const childAlready = await handoffChildExists(ctx, childId)
+    if (childAlready) {
+      childAgent = await resumeHandoffChild(ctx, childId, selection)
+      if (record.contextMode === "summary" && digest === "") {
+        observation = await sessionQuery.observeSession(sourceId)
+        const events = await observation.data.readEvents()
+        const at = latestCompletedPrefixBoundary(events)
+        if (at !== undefined) {
+          digest = handoffDigest(events.slice(0, at + 1))
+          record.digest = digest
+          await persistHandoffs()
+        }
+      }
+    } else {
+      let sourcePreset
+      let childData = null
+      if (record.contextMode === "full" || record.contextMode === "summary") {
+        observation = await sessionQuery.observeSession(sourceId)
+        const events = await observation.data.readEvents()
+        const at = latestCompletedPrefixBoundary(events)
+        if (at === undefined) throw new Error("当前讨论会话还没有已完成的轮次可供交接")
+        // The header records the preset the Session was created with. A user
+        // may switch presets later, so prefer the current projection.
+        sourcePreset = observation.projections?.values?.agentPreset !== undefined
+          ? observation.projections.values.agentPreset
+          : observation.header.agentPreset
+        if (record.contextMode === "summary") {
+          digest = handoffDigest(events.slice(0, at + 1))
+          if (digest === "") throw new Error("讨论会话没有可用于摘要的用户或助手文本")
+          record.digest = digest
+          await persistHandoffs()
+        } else {
+          const { presets, presetId } = await presetSelectionFor(ctx, sourcePreset, true)
+          childData = await observation.data.fork(childId, {
+            at,
+            meta: { cwd: target, ...(presetId !== null ? { agentPreset: presetId } : {}) },
+          })
+          childHandle = await agents.createFromData(childData, {
+            mode: "create",
+            agentOptions: { provider: selection.provider, model: selection.model },
+            setup: async (agentCtx) => {
+              await configureAgent(agentCtx, selection, presets, presetId)
+            },
+          })
+          childAgent = childHandle.agent
+        }
+      }
+      if (childAgent === null) {
+        const { presets, presetId } = await presetSelectionFor(
+          ctx,
+          record.contextMode === "summary" ? sourcePreset : undefined,
+          record.contextMode === "summary",
+        )
+        if (typeof agents.create !== "function") throw new Error("agents 服务不支持新建会话")
+        childHandle = await agents.create({
+          sessionId: childId,
+          meta: { cwd: target, ...(presetId !== null ? { agentPreset: presetId } : {}) },
+          agentOptions: { provider: selection.provider, model: selection.model },
+          setup: async (agentCtx) => {
+            await configureAgent(agentCtx, selection, presets, presetId)
+          },
+        })
+        childAgent = childHandle.agent
+      }
+    }
+    let workspaceObj = null
+    try {
+      const registry = ctx.get("workspaceRegistry")
+      workspaceObj = registry?.get?.(record.workspaceId) ?? await resolveWorkspaceByPath(ctx, target)
+    } catch {
+      /* resolved below with a clearer error */
+    }
+    if (!workspaceObj) throw new Error(`找不到目标 worktree 工作区：${target}`)
+    record.workspaceId = workspaceObj.id ?? record.workspaceId
     await workspaceObj.attachSession(childId)
+    record.status = "ready"
+    record.updatedAt = Date.now()
+    await persistHandoffs()
     invalidateTreeCache()
-    if (record) record.status = "ready"
-    await childAgent.whenIdle()
-    childAgent.followup(createUserMessage({
-      content: [{ type: "text", text: [
-        "你正在新 worktree 中接手一段已确认的讨论，并继续实施。",
-        `来源会话：${String(sourceId)}`,
-        `项目：${repoName}`,
-        `分支：${branch}`,
-        `worktree 目录：${target}`,
-        `工作区：${workspaceId ?? workspaceObj.id ?? "(未注册)"}`,
-        "",
-        "继承的对话已经包含需求与方案。下面是在新 worktree 中要执行的任务：",
-        task,
-        "",
-        "请确认当前工作目录是上述 worktree，然后直接继续实施；不要回到主工作树修改文件，也不要重复已经完成的讨论。",
-      ].join("\n") }],
-      source: { kind: "user" },
-    }))
-    if (record) record.status = "started"
+    const alreadyQueued = childAlready
+      && await handoffPromptAlreadyQueued(ctx, childId, String(childId))
+    if (!alreadyQueued) {
+      await childAgent.whenIdle()
+      childAgent.followup(createUserMessage({
+        content: [{ type: "text", text: buildHandoffPrompt(record, digest) }],
+        source: { kind: "user" },
+      }))
+    }
+    record.status = "started"
+    record.updatedAt = Date.now()
     handedOff = true
+    await persistHandoffs()
     invalidateTreeCache()
   } catch (error) {
     const message = String(error?.message ?? error)
@@ -1707,10 +2086,10 @@ async function completeForkHandoff(ctx, { sourceId, sourceAgent, childId, target
         console.warn("dsh-worktree-panel: failed to dispose unfinished handoff child:", String(disposeError?.message ?? disposeError))
       }
     }
-    if (record) {
-      record.status = "failed"
-      record.error = message
-    }
+    record.status = "failed"
+    record.error = message
+    record.updatedAt = Date.now()
+    await persistHandoffs()
     invalidateTreeCache()
     console.warn("dsh-worktree-panel: fork handoff failed:", message)
   } finally {
@@ -1720,6 +2099,48 @@ async function completeForkHandoff(ctx, { sourceId, sourceAgent, childId, target
     } catch {
       /* observation disposal is best effort */
     }
+  }
+}
+
+/** Retry a failed handoff and reuse its existing worktree/child idempotently. */
+async function retryHandoff(ctx, sessionId) {
+  await loadHandoffs()
+  const record = handoffsBySession.get(String(sessionId))
+  if (!record) throw new Error("未找到该交接记录")
+  if (record.status !== "failed") throw new Error("只有失败的交接可以重试")
+  if (pendingHandoffParents.has(record.parentSessionId)) throw new Error("该会话已有正在进行的交接")
+  record.status = "scheduled"
+  delete record.error
+  record.updatedAt = Date.now()
+  await persistHandoffs()
+  invalidateTreeCache()
+  const liveParent = ctx.get("agents")?.get?.(SessionId(record.parentSessionId)) ?? null
+  void completeForkHandoff(ctx, record, liveParent)
+  return record
+}
+
+/** Drop a failed/old handoff journal entry; never deletes sessions or worktrees. */
+async function dismissHandoff(ctx, sessionId) {
+  await loadHandoffs()
+  const record = handoffsBySession.get(String(sessionId))
+  if (!record) return false
+  if (record.status === "scheduled" || record.status === "forking" || record.status === "ready") {
+    throw new Error("交接仍在进行，不能忽略")
+  }
+  handoffsBySession.delete(String(sessionId))
+  await persistHandoffs()
+  invalidateTreeCache()
+  return true
+}
+
+/** Resume journal entries left pending by a previous Host process or reload. */
+async function recoverPendingHandoffs(ctx) {
+  await loadHandoffs()
+  for (const record of Array.from(handoffsBySession.values())) {
+    if (!["scheduled", "forking", "ready"].includes(record.status)) continue
+    if (pendingHandoffParents.has(record.parentSessionId)) continue
+    const liveParent = ctx.get("agents")?.get?.(SessionId(record.parentSessionId)) ?? null
+    void completeForkHandoff(ctx, record, liveParent)
   }
 }
 
@@ -1736,8 +2157,17 @@ async function handleWorktreeTask(ctx, args, exec) {
   const task = String(args.task ?? "").trim()
   if (!repoName) throw new Error("请提供项目名 repo")
   if (!task) throw new Error("请提供任务描述 task")
-  // 分支名：优先用显式提供的；缺省则按 kind/任务自动推断为 fix/<英文slug> 或 feature/<英文slug>（分支名必须为英文连字符命名）。
+  const manifest = await loadManifestSeeded(ctx)
+  const repo = manifest.repos.find((r) => r.name === repoName)
+  if (!repo) throw new Error(`未找到项目：${repoName}`)
+  const taskMode = worktreeTaskModeOf(manifest)
+  const contextMode = ["summary", "blank"].includes(args.contextMode) ? args.contextMode : "full"
+  // Fork 交接的分支名必须先在对话中确认后显式传入，避免在研究清楚前静默命名。
   let branch = String(args.branch ?? "").trim()
+  if (!branch && taskMode === "fork") {
+    throw new Error("fork 交接前请先在对话中与用户确认分支名，再把确认后的英文 branch 传给 worktree_task（不会静默生成）")
+  }
+  // 兼容模式：缺省按 kind/任务自动推断为 fix/<slug> 或 feature/<slug>。
   if (!branch) {
     const kind = inferTaskKind(task, args.kind)
     const slug = slugify(task)
@@ -1748,14 +2178,11 @@ async function handleWorktreeTask(ctx, args, exec) {
   }
   if (!BRANCH_NAME_RE.test(branch)) throw new Error(`非法分支名（需英文，用连字符连接，如 fix/login-page-crash）：${branch}`)
 
-  const manifest = await loadManifestSeeded(ctx)
-  const repo = manifest.repos.find((r) => r.name === repoName)
-  if (!repo) throw new Error(`未找到项目：${repoName}`)
-  const taskMode = worktreeTaskModeOf(manifest)
   const workingDirectory = ctx.get("workingDirectory")
   const callerAgent = exec && exec.agent
   const sourceId = callerAgent !== undefined ? String(callerAgent.session?.id ?? callerAgent.id ?? "") : ""
   if (taskMode === "fork") {
+    await loadHandoffs()
     if (callerAgent === undefined || typeof callerAgent.whenIdle !== "function" || sourceId === "") {
       throw new Error("当前会话无法交接新 worktree：缺少可 fork 的调用会话。请在设置中切换创建方式。")
     }
@@ -1778,6 +2205,10 @@ async function handleWorktreeTask(ctx, args, exec) {
   // 1. 创建分支 + worktree。
   const root = await gitCommonRoot(repo.path)
   if (root === null) throw new Error(`项目不是有效的 git 仓库：${repo.path}`)
+  const mainState = await porcelainState(root)
+  const dirtyNote = mainState.dirty != null && mainState.dirty > 0
+    ? `注意：主工作树有 ${mainState.dirty} 个未提交改动，它们不会带入新 worktree。`
+    : ""
   const target = worktreePathFor(manifest, repo, branch)
   if (existsSync(target)) {
     const clash = await siblingCollisionBranch(manifest, repo, branch)
@@ -1839,26 +2270,22 @@ async function handleWorktreeTask(ctx, args, exec) {
       branch,
       path: forkPath,
       workspaceId: workspaceId ?? workspaceObj?.id ?? null,
+      task,
+      contextMode,
       status: "scheduled",
       createdAt: Date.now(),
+      updatedAt: Date.now(),
     })
     pendingHandoffParents.add(sourceId)
+    await persistHandoffs()
     invalidateTreeCache()
-    void completeForkHandoff(ctx, {
-      sourceId,
-      sourceAgent: callerAgent,
-      childId,
-      target: forkPath,
-      workspaceObj,
-      task,
-      repoName: repo.name,
-      branch,
-      workspaceId: workspaceId ?? workspaceObj?.id ?? null,
-    })
+    const record = handoffsBySession.get(String(childId))
+    void completeForkHandoff(ctx, record, callerAgent)
     return [
       "已创建 worktree，将在本轮对话结束后自动交接到新会话：",
       `项目：${repo.name}  分支：${branch}`,
       ...(baseNote ? [baseNote] : []),
+      ...(dirtyNote ? [dirtyNote] : []),
       `worktree 目录：${forkPath}`,
       `目标工作区：${workspaceId ?? "(未注册)"}`,
       `即将创建的实施会话：${String(childId)}`,
@@ -1881,6 +2308,7 @@ async function handleWorktreeTask(ctx, args, exec) {
       "已在当前会话中进入新 worktree，未新建会话：",
       `项目：${repo.name}  分支：${branch}`,
       ...(baseNote ? [baseNote] : []),
+      ...(dirtyNote ? [dirtyNote] : []),
       `worktree 目录：${entered}`,
       `当前会话：${String(callerAgent.id ?? "")}`,
       `工作区：${workspaceId ?? "(未注册)"}`,
@@ -1897,6 +2325,7 @@ async function handleWorktreeTask(ctx, args, exec) {
     "已在 worktree 中新建会话并开始任务：",
     `项目：${repo.name}  分支：${branch}`,
     ...(baseNote ? [baseNote] : []),
+    ...(dirtyNote ? [dirtyNote] : []),
     `worktree 目录：${target}`,
     `新会话：${String(sessionId)}`,
     `工作区：${workspaceId ?? "(未注册)"}`,
@@ -1909,11 +2338,12 @@ function registerWorktreeTaskTool(ctx) {
   return defineTool({
     name: "worktree_task",
     description:
-      "为指定项目创建一个新分支和 git worktree 并注册为工作区。创建前会 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改动主工作树的本地分支），已有分支只在可快进时先快进。默认（worktreeTaskMode=fork）会在本轮结束后从当前讨论会话 fork 一个继承已完成对话历史的新会话，以新 worktree 为初始目录、归属该 worktree 的工作区并自动注入 task 开始实施；原会话留在原工作区。可在当前主工作树会话中先讨论需求、确定分支名后再调用；调用后正常结束本轮，不要继续在当前会话实施，也不要再调用 worktree_session。兼容模式 enter-current 只切换同一会话的当前工作目录（官方工作区归属不变）；new-session 另开空白会话（不继承对话）。用于用户要求「创建 worktree 并修复/实现 xxx」时隔离工作。分支名必须为英文、用小写连字符命名：修复类 → fix/<kebab>，实现/功能类 → feature/<kebab>；省略 branch 时由工具按 kind/任务自动推断，但若无法生成英文名会要求你补传。",
+      "为指定项目创建一个新分支和 git worktree 并注册为工作区。创建前会 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改动主工作树的本地分支），已有分支只在可快进时先快进。默认（worktreeTaskMode=fork）会在本轮结束后从当前讨论会话 fork 一个继承已完成对话历史的新会话，以新 worktree 为初始目录、归属该 worktree 的工作区并自动注入 task 开始实施；原会话留在原工作区。可在当前主工作树会话中先讨论需求、确定分支名后再调用；调用后正常结束本轮，不要继续在当前会话实施，也不要再调用 worktree_session。兼容模式 enter-current 只切换同一会话的当前工作目录（官方工作区归属不变）；new-session 另开空白会话（不继承对话）。用于用户要求「创建 worktree 并修复/实现 xxx」时隔离工作。分支名必须为英文、用小写连字符命名：修复类 → fix/<kebab>，实现/功能类 → feature/<kebab>。fork 模式缺 branch 会直接拒绝，必须先与用户确认；仅兼容模式允许按 kind/任务自动推断。",
     parameters: {
       repo: { type: "string", required: true, description: "worktree 面板中的项目名。" },
       task: { type: "string", required: true, description: "在该 worktree 新会话中要完成的任务（修复/实现内容）。" },
-      branch: { type: "string", description: "分支名（必须英文、小写连字符）。修复类 fix/<kebab>，功能类 feature/<kebab>；缺省由工具按 kind/任务自动推断。" },
+      branch: { type: "string", description: "分支名（必须英文、小写连字符）。修复类 fix/<kebab>，功能类 feature/<kebab>。fork 模式必填且必须已在对话中与用户确认；兼容模式缺省才自动推断。" },
+      contextMode: { type: "string", enum: ["full", "summary", "blank"], description: "可选：full（默认）完整继承已完成对话；summary 只带最近对话摘录；blank 不继承历史的新空白实施会话。" },
       kind: { type: "string", description: "任务类型：fix | feature。省略时按任务内容推断（含「修复/解决/缺陷」等则为 fix，其余视为 feature）。" },
       base: { type: "string", description: "新分支基于的基准分支/引用；缺省用主工作树当前分支。创建前会 fetch，优先以该分支最新的远端 upstream 创建；传 HEAD 可基于当前本地提交。" },
     },
@@ -2120,6 +2550,94 @@ function registerWorktreeSessionContinueTool(ctx) {
     output: WORKTREE_TASK_OUTPUT,
     timeoutMs: 60_000,
     execute: (args, exec) => handleWorktreeSessionContinue(ctx, args, exec),
+  })
+}
+
+/**
+ * Upgrade a legacy enter-current session (same session id, cwd moved into a
+ * worktree but official workspace still its original main workspace) into a
+ * fork handoff owned by that worktree. The old session stays as the planning
+ * record; a new child gets the correct workspace and continues the task.
+ */
+async function handleConvertWorktreeSession(ctx, args, exec) {
+  const callerAgent = exec?.agent
+  const rawSessionId = String(args.sessionId ?? callerAgent?.id ?? "").trim()
+  if (rawSessionId === "") throw new Error("请提供要转换的旧会话 sessionId")
+  const task = String(args.task ?? "").trim() || "继续之前会话中已经确认的需求实施，请先查看继承的对话上下文。"
+  const contextMode = ["summary", "blank"].includes(args.contextMode) ? args.contextMode : "full"
+  await loadHandoffs()
+  if (pendingHandoffParents.has(rawSessionId)) throw new Error("该会话已有正在进行的交接")
+  const priorHandoff = Array.from(handoffsBySession.values()).find((record) => record.parentSessionId === rawSessionId)
+  if (priorHandoff) {
+    throw new Error(priorHandoff.status === "failed"
+      ? "该会话已有失败的交接记录，请在交接状态卡中重试，不要重复转换"
+      : "该会话已经交接过，请直接使用已有实施会话")
+  }
+  const tree = await buildTreeCached(ctx)
+  let repo = null
+  let wt = null
+  for (const candidate of tree.repos ?? []) {
+    for (const worktree of candidate.worktrees ?? []) {
+      if ((worktree.sessions ?? []).some((session) => String(session.id) === rawSessionId)) {
+        repo = candidate
+        wt = worktree
+        break
+      }
+    }
+    if (wt) break
+  }
+  if (repo === null || wt === null) throw new Error("该会话不属于任何分支 worktree，无需转换工作区归属")
+  const key = await canonical(wt.path)
+  let workspaceObj = ctx.get("workspaceRegistry")?.get?.(wt.workspaceId) ?? await resolveWorkspaceByPath(ctx, key)
+  if (!workspaceObj) {
+    workspaceObj = await ctx.workspaceRegistry.create(wt.path, `${repo.name}/${wt.branch ?? wt.name}`)
+  }
+  if (Array.isArray(workspaceObj.sessionIds) && workspaceObj.sessionIds.some((id) => String(id) === rawSessionId)) {
+    throw new Error("该会话的官方工作区已属于这个 worktree，无需转换")
+  }
+  const sourceAgent = ctx.get("agents")?.get?.(SessionId(rawSessionId)) ?? (callerAgent?.id === rawSessionId ? callerAgent : null)
+  const childId = SessionId(`session-${randomUUID()}`)
+  const record = {
+    parentSessionId: rawSessionId,
+    sessionId: String(childId),
+    repo: repo.name,
+    branch: String(wt.branch ?? wt.name),
+    path: typeof workspaceObj.path === "string" ? workspaceObj.path : key,
+    workspaceId: workspaceObj.id ?? null,
+    task,
+    contextMode,
+    status: "scheduled",
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  handoffsBySession.set(String(childId), record)
+  pendingHandoffParents.add(rawSessionId)
+  await persistHandoffs()
+  invalidateTreeCache()
+  void completeForkHandoff(ctx, record, sourceAgent)
+  return [
+    "已安排把这条旧会话转换为 worktree 实施会话：",
+    `原会话：${rawSessionId}（留在原工作区，标记为已交接）`,
+    `项目：${repo.name}  分支：${record.branch}`,
+    `worktree 目录：${record.path}`,
+    `即将创建的实施会话：${String(childId)}`,
+    "本轮结束后会继承已完成对话、绑定到该 worktree 工作区并自动继续实施；旧会话 ID 不会被修改。",
+  ].join("\n")
+}
+
+function registerWorktreeConvertTool(ctx) {
+  return defineTool({
+    name: "worktree_convert_session",
+    description:
+      "把一条通过旧 enter-current 模式进入 worktree 的会话转换为正确的 worktree 工作区归属：保留原会话作为讨论记录，本轮结束后 fork 一个继承已完成历史的实施子会话，绑定到原分支的 worktree 工作区并继续任务。适用于用户说「把这条旧会话转到 worktree」「修正会话工作区归属」「继续旧分支会话」等场景。默认 sessionId 为当前会话；如果目标会话仍是主工作树会话，则无需转换。",
+    parameters: {
+      sessionId: { type: "string", description: "要转换的旧会话 id（可选，默认当前会话）。必须是 worktree 面板中处于分支 worktree 下的会话。" },
+      task: { type: "string", description: "可选：新会话要执行的任务，缺省为继续原会话中已确认的实施。" },
+      contextMode: { type: "string", enum: ["full", "summary", "blank"], description: "可选：full（默认，完整继承）| summary（最近对话摘录）| blank（空白）" },
+    },
+    output: WORKTREE_TASK_OUTPUT,
+    timeoutMs: 60_000,
+    execute: (args, exec) => handleConvertWorktreeSession(ctx, args, exec),
   })
 }
 
@@ -2441,6 +2959,7 @@ export function apply(ctx, config) {
   ctx.tools.register(registerWorktreeSessionTool(ctx))
   ctx.tools.register(registerWorktreeSessionContinueTool(ctx))
   ctx.tools.register(registerWorktreeTaskTool(ctx))
+  ctx.tools.register(registerWorktreeConvertTool(ctx))
   ctx.tools.register(registerWorktreeRemoveTool(ctx))
   ctx.systemPrompt.section({
     name: "tool:worktree-panel",
@@ -2452,7 +2971,10 @@ export function apply(ctx, config) {
     {
       kind: "exact",
       path: `${API_PREFIX}/tree`,
-      handler: routeHandler(async () => [200, { ...(await buildTreeCached(ctx)), handoffs: handoffRecords() }]),
+      handler: routeHandler(async () => {
+        await loadHandoffs()
+        return [200, { ...(await buildTreeCached(ctx)), handoffs: handoffRecords() }]
+      }),
     },
     {
       kind: "exact",
@@ -2489,6 +3011,16 @@ export function apply(ctx, config) {
     },
     {
       kind: "exact",
+      path: `${API_PREFIX}/worktrees/finish-preview`,
+      handler: routeHandler(async (body) => handleFinishPreview(ctx, body)),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/worktrees/finish`,
+      handler: routeHandler(async (body) => handleFinishWorktree(ctx, body), { mutate: true }),
+    },
+    {
+      kind: "exact",
       path: `${API_PREFIX}/worktrees/register`,
       handler: routeHandler(async (body) => handleRegisterWorktree(ctx, body), { mutate: true }),
     },
@@ -2509,6 +3041,38 @@ export function apply(ctx, config) {
       kind: "exact",
       path: `${API_PREFIX}/migrate`,
       handler: routeHandler(async (body) => handleMigrate(ctx, body), { mutate: true }),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/handoffs/retry`,
+      handler: routeHandler(async (body) => {
+        try {
+          const handoff = await retryHandoff(ctx, body.sessionId)
+          return [200, { ok: true, handoff }]
+        } catch (error) {
+          return [409, { error: String(error?.message ?? error) }]
+        }
+      }, { mutate: true }),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/handoffs`,
+      handler: routeHandler(async () => {
+        await loadHandoffs()
+        return [200, { handoffs: handoffRecords() }]
+      }),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/handoffs/dismiss`,
+      handler: routeHandler(async (body) => {
+        try {
+          await dismissHandoff(ctx, body.sessionId)
+          return [200, { ok: true }]
+        } catch (error) {
+          return [409, { error: String(error?.message ?? error) }]
+        }
+      }, { mutate: true }),
     },
   ]
 
@@ -2531,6 +3095,7 @@ export function apply(ctx, config) {
         records = undefined
       }
       for (const ws of ctx.workspaceRegistry.list()) await attachSessionsFor(ctx, ws, records)
+      await recoverPendingHandoffs(ctx)
     } catch {
       /* best effort：回填失败不阻断启动 */
     }
@@ -2552,8 +3117,16 @@ export {
   handleWorktreeSession,
   handleWorktreeSessionContinue,
   handleWorktreeTask,
+  handleConvertWorktreeSession,
+  handleFinishPreview,
+  handleFinishWorktree,
   handoffRecords,
+  dismissHandoff,
   inject,
+  loadHandoffs,
+  HANDOFFS_PATH,
   MANIFEST_PATH,
+  recoverPendingHandoffs,
+  retryHandoff,
   startSessionTask,
 }

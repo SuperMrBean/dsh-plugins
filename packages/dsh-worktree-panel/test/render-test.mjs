@@ -212,7 +212,7 @@ const treeFixture = {
       workspaceId: "ws-main",
     },
   ],
-  handoffs: [{ parentSessionId: "s1", sessionId: "s4", status: "started" }],
+  handoffs: [{ parentSessionId: "s1", sessionId: "s4", status: "started", branch: "feature-01", repo: "myapp", task: "完成迁移" }],
   workspaces: [],
 }
 globalThis.fetch = async () => ({ ok: true, json: async () => treeFixture })
@@ -264,6 +264,10 @@ const t = (key, params) => {
     "wtp.quickSessionTooltip": "在 misc 工作区新建会话",
     "wtp.quickSessionMissing": "未找到 misc 工作区（标题或目录名）",
     "wtp.handedOffSuffix": "已交接",
+    "wtp.handoffChildSuffix": "实施",
+    "wtp.handoffDone": "已交接完成",
+    "wtp.handoffFromParent": "原讨论会话 · 已转入 worktree",
+    "wtp.handoffOpenChild": "打开实施会话",
   }
   if (params) return (zh[key] ?? key) + ":" + JSON.stringify(params)
   return zh[key] ?? key
@@ -348,6 +352,8 @@ const checks = [
   ["session moved to branch shown once", (html.match(/data-row-key="session:s4"/g) || []).length === 1],
   ["moved session shown under branch, not main", html.indexOf('data-row-key="session:s4"') > html.indexOf('data-wtp-key="myapp/feature-01"')],
   ["handed-off planning session is labelled", html.includes("主树上的会话 · 已交接")],
+  ["handoff child is labelled", html.includes("已进入分支的会话 · 实施")],
+  ["handoff status card is rendered", html.includes("dsh-wtp-handoff-card") && html.includes("已交接完成") && html.includes("打开实施会话")],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],
   ["dialog closed by default", !html.includes("创建分支") && !html.includes("Create branch")],

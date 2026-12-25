@@ -56,6 +56,9 @@ dsh plugin --profile web add "link:$PWD"
 - **一键收起** — Workspaces 标题栏的「收起全部」（^^ 图标）：一次折叠所有 workspace 分组、所有主/分支 worktree 行和各段「展开其余 N 个会话」
 - **一键创建** — 底部「＋ 分支 → 创建 worktree」为未建 worktree 的分支一键创建（可选新建分支）
 - **先讨论，再 Fork 到 worktree 实施** — 默认（`fork`）可在主工作树先讨论需求、在对话中确定分支名；创建 worktree 后，本轮结束时会从当前讨论会话 fork 一个继承已完成对话历史的新会话，以新 worktree 为初始目录并归属它的工作区，自动打开后继续实施。原会话留在原工作区作为讨论记录。仍可在「插件 → `dsh-worktree-panel` 详情页 → 创建 worktree 后」选择旧行为：`enter-current` 只切换同一会话的当前目录（官方工作区归属仍在主工作树），`new-session` 另开空白会话（不继承对话）
+- **交接状态可恢复、可操作** — 交接日志保存在 `$DSH_HOME/worktree-panel-handoffs.json`，插件重启会恢复未完成的交接；状态卡显示等待本轮结束、创建中、失败或完成，失败可重试（复用已有 worktree 与子会话 id）、忽略或删除该 worktree。原会话和实施子会话在所有侧栏视图中都有“已交接 / 实施”标记，并可互相跳转。
+- **交接前确认与上下文粒度** — Fork 模式必须显式传入已在对话中确认的分支名，不再静默生成；可选 `contextMode=full|summary|blank` 决定完整继承历史、仅带最近对话摘录，或使用空白会话。主工作树有未提交改动时会在结果里提示不会带入 worktree。
+- **完成需求收尾** — worktree 行的 ✓ 会先展示合并状态、未提交改动和运行中的会话；有活跃会话会阻止清理，未提交改动需再次确认强制清理；可选归档该 worktree 的会话、移除 worktree/工作区，以及删除已合并的本地分支。
 - **创建前自动拉取远端** — 创建 worktree 前先执行 `git fetch --prune <remote>`；新分支默认基于基准分支最新的远端跟踪提交（优先 upstream，其次 `<remote>/<branch>`），不会强制改动主工作树的本地分支。已有分支在可无损快进时会先快进到其 upstream；找不到远端时仍可直接基于本地提交创建
 - **临时会话入口** — 侧栏 tab 下方常驻一行「临时会话 / misc」：以前开临时聊天要先展开 misc 分组、再点分组行上的「+ 新会话」，现在点这一行即可直接在 `misc` 工作区开会话。目标工作区按标题（大小写不敏感）或目录名匹配 `misc`；找不到时入口置灰并提示，绝不会把会话开进别的工作区
 - **落盘位置可配置** — 默认项目内 `.dsh/workspaces/`，或改为全局目录，或 `@sibling` 模式（建在主工作树同级 `<项目名>-<分支名>`）；更改时自动检测并批量迁移已有 worktree（跳过有未提交改动 / 活跃会话的）
@@ -65,7 +68,7 @@ dsh plugin --profile web add "link:$PWD"
 
 ## AI 工具
 
-插件向 DSH 智能体（agent）注册五个可直接调用的工具，让它能在一次对话里自动匹配已有工作区、派发新会话，或创建 / 清理 worktree，无需你手动找目录、再开新会话、再重述任务。`worktree_task` 默认先讨论再 Fork 一个有上下文的新会话到新 worktree；`worktree_session` 仍是在已有目录下新建会话。
+插件向 DSH 智能体（agent）注册六个可直接调用的工具，让它能在一次对话里自动匹配已有工作区、派发新会话，或创建 / 清理 worktree，无需你手动找目录、再开新会话、再重述任务。`worktree_task` 默认先讨论再 Fork 一个有上下文的新会话到新 worktree；`worktree_session` 仍是在已有目录下新建会话；`worktree_convert_session` 可把旧的 enter-current 会话转换为正确的 worktree 工作区归属。
 
 ### 按需求自动匹配已有工作区 / worktree
 
@@ -108,13 +111,14 @@ agent 会先调用 `worktree_list`，结合项目名、分支名和已有会话�
 
 ```jsonc
 { "repo": "项目名", "task": "在该 worktree 新会话中要完成的任务",
-  "branch": "可选，英文连字符命名", "kind": "可选，fix | feature", "base": "可选，基于的分支" }
+  "branch": "fork 模式必填且已确认；兼容模式可选自动生成", "kind": "可选，fix | feature", "base": "可选，基于的分支",
+  "contextMode": "可选 full | summary | blank" }
 ```
 
 - 为 `repo` 创建分支 + git worktree，并把该目录注册为工作区。
 - 创建前会拉取相关远端（`git fetch --prune`）：新分支默认基于基准分支最新的远端跟踪提交；`base` 省略时使用主工作树当前分支的 upstream，传 `HEAD` 可显式基于当前本地提交。主工作树的本地分支不会被强行改写。
 - 创建方式由插件设置 `worktreeTaskMode` 决定：
-  - `fork`（默认）：本轮结束后，从当前讨论会话 fork 一个继承已完成轮次历史的子会话，`header.cwd` 指向新 worktree，挂到它的工作区并自动注入 `task` 开始实施；原会话留在原工作区。调用后请结束本轮，不要继续在原会话实施。
+  - `fork`（默认）：本轮结束后，从当前讨论会话 fork 一个继承已完成轮次历史的子会话，`header.cwd` 指向新 worktree，挂到它的工作区并自动注入 `task` 开始实施；原会话留在原工作区。调用后请结束本轮，不要继续在原会话实施。交接失败可在状态卡重试；`contextMode` 可选 `summary`（仅最近对话摘录）或 `blank`（不继承历史）。fork 模式缺 `branch` 会报错，必须先与用户确认分支名。
   - `enter-current`：兼容行为，只把**当前会话**的工作目录切到新 worktree，保留上下文但不改官方工作区归属；`task` 仅用于工具结果摘要。
   - `new-session`：在 worktree 中另开一个空白 DSH 会话，注入 `task` 并后台运行（默认模型/预设），不继承讨论历史。
 - 可在 Web 的「插件 → `dsh-worktree-panel` 详情页 → 创建 worktree 后」切换；切换后无需重启。
@@ -127,6 +131,10 @@ agent 会先调用 `worktree_list`，结合项目名、分支名和已有会话�
 ```
 
 - 删除该分支的 git worktree（`git worktree remove` + `prune`）并注销其工作区；该目录有**运行中会话**且未传 `force` 会被拒绝。
+
+### `worktree_convert_session`
+
+把旧的 `enter-current` 会话转换为正确的 worktree 工作区归属：保留原会话作为讨论记录，本轮结束后 fork 一个实施子会话绑定分支工作区。参数可带 `sessionId`（默认当前会话）、`task`、`contextMode`。
 
 ---
 

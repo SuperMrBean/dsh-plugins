@@ -13,9 +13,9 @@
   },
   "scripts": {
     "build": "node lib/build.mjs",
-    "test": "node test/host-tools.mjs && node test/host-enter-worktree.mjs && node test/host-fork-handoff.mjs && node test/client-smoke.mjs && node test/render-test.mjs && node test/topology-refresh.mjs && node test/handoff-client.mjs",
+    "test": "node test/host-tools.mjs && node test/host-enter-worktree.mjs && node test/host-fork-handoff.mjs && node test/host-handoff-recovery.mjs && node test/host-finish-flow.mjs && node test/client-smoke.mjs && node test/render-test.mjs && node test/topology-refresh.mjs && node test/handoff-client.mjs",
     "test:topology": "node test/topology-refresh.mjs",
-    "test:handoff": "node test/host-fork-handoff.mjs && node test/handoff-client.mjs",
+    "test:handoff": "node test/host-fork-handoff.mjs && node test/host-handoff-recovery.mjs && node test/handoff-client.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

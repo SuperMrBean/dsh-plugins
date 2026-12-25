@@ -221,6 +221,7 @@ try {
     "worktree_session",
     "worktree_session_continue",
     "worktree_task",
+    "worktree_convert_session",
     "worktree_remove",
   ])
   assert.ok(registeredSections.some((section) =>
