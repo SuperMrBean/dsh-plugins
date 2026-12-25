@@ -106,7 +106,7 @@ const mod = factoryRef((name) => {
       abbreviateHomePath: (p) => p,
     }
   }
-  if (name === "@deepseek-ai/dsh-client-ui-primitives") return primitives
+  if (name === "@deepseek-ai/dsh-client-ui-primitives" || name === "@deepseek-ai/dsh-client-ui-primitives/client") return primitives
   throw new Error("unexpected require: " + name)
 })
 
@@ -114,6 +114,11 @@ const mod = factoryRef((name) => {
 const registered = {}
 const ctx = {
   remote: { directoryPicker: {} },
+  remoteAccess: { source: () => ({ getSnapshot: () => false, subscribe: () => () => {} }) },
+  uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+  on: () => () => {},
+  emit: () => {},
+  contextMenus: { register: () => () => {} },
   shortcuts: { catalog: () => [] },
   slots: undefined,
   get: (name) => {
@@ -135,7 +140,8 @@ const ctx = {
   },
   effect: () => () => {},
 }
-mod.apply(ctx)
+const recentViewLimit = { getSnapshot: () => 30, subscribe: () => () => {} }
+mod.apply(ctx, { recentViewLimit })
 const WorkspaceBrowser = registered["sidebar.workspaces"]?.Component
 if (!WorkspaceBrowser) throw new Error("WorkspaceBrowser not captured")
 
@@ -258,11 +264,16 @@ const t = (key, params) => {
 const props = {
   wide: true,
   expandSidebar: () => {},
+  useSectionScroller: () => ({ bindScrollerRef: () => () => {} }),
   useSessions,
   useSessionStatus,
+  useSessionAccess: () => true,
+  useWorkspaceAccess: () => true,
   usePanelInfo,
   useWorkspaces,
   useStore,
+  useWorkspaceActionRequest: (selector) => selector(null),
+  settleWorkspaceAction: () => {},
   actions,
   startSession: () => {},
   open: () => {},
@@ -288,6 +299,9 @@ const props = {
   closeAddWorkspace: () => {},
   setDirectoryBusy: () => {},
   renderSlot: () => null,
+  renderFactorySlot: () => null,
+  useContextMenuOpener: (selector) => selector(""),
+  useContextMenu: () => ({ getTriggerProps: () => ({}) }),
   t,
 }
 

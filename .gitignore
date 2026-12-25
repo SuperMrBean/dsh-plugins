@@ -3,6 +3,3 @@ node_modules/
 *.log
 .DS_Store
 .compat/
-
-# Separate upstream-tracking fork, intentionally kept outside this monorepo
-/dsh-worktree-panel/

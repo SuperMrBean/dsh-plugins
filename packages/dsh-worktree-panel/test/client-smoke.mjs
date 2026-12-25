@@ -72,7 +72,7 @@ const mod = factory((name) => {
   if (name === "@deepseek-ai/dsh-client-runtime/client") {
     return { defineStore: (spec) => ({ ...spec }) }
   }
-  if (name === "@deepseek-ai/dsh-client-ui-primitives") return primitivesStub
+  if (name === "@deepseek-ai/dsh-client-ui-primitives" || name === "@deepseek-ai/dsh-client-ui-primitives/client") return primitivesStub
   throw new Error("unexpected require: " + name)
 })
 
@@ -88,6 +88,11 @@ const ctx = {
     return undefined
   },
   remote: { directoryPicker: {} },
+  remoteAccess: { source: () => ({ getSnapshot: () => false, subscribe: () => () => {} }) },
+  uiSession: { sessionStatus: { getSnapshot: () => new Map(), subscribe: () => () => {} } },
+  on: () => () => {},
+  emit: () => {},
+  contextMenus: { register: () => () => {} },
   shortcuts: { catalog: () => [], register: () => {} },
   layout: { beginNavigation: () => new AbortController().signal, selectPanel: () => {}, toggleSidebar: () => {} },
   locale: { register: () => {}, bind: () => (key) => key, subscribe: () => () => {} },
@@ -131,7 +136,9 @@ const ctx = {
   },
 }
 
-mod.apply(ctx) // official apply registers effects/slots via ctx; returns undefined by design
+// RecentSessionViews subscribes to this store; in the browser it is supplied by DSH.
+const recentViewLimit = { getSnapshot: () => 30, subscribe: () => () => {} }
+mod.apply(ctx, { recentViewLimit }) // official apply registers effects/slots via ctx; returns undefined by design
 
 const slotNames = registrations.map((r) => r.name).join(",")
 if (!slotNames.includes("sidebar.workspaces")) throw new Error("sidebar.workspaces slot not registered")

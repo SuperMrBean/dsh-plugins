@@ -47,6 +47,7 @@ import { readFileSync, writeFileSync, globSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { homedir } from "node:os"
+import { createRequire } from "node:module"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const OUT = join(here, "client.js")
@@ -57,9 +58,10 @@ const fallbackBundleIn = (dshHome) => join(dshHome, "profiles", "node_modules", 
 
 const envHome = process.env.DSH_HOME
 const defaultHome = join(homedir(), ".dsh")
-// DSH_CLIENT_BUNDLE (explicit, wins outright), then DSH_HOME (profile-local
-// install, then the shared fallback dir), then the default install, then any
-// npx-store copy.
+// DSH_CLIENT_BUNDLE (explicit, wins outright), then the exact official client
+// installed as this package's development dependency, then DSH_HOME
+// (profile-local install, then the shared fallback dir), then the default
+// install, then any npx-store copy.
 //
 // ⚠️ 0.2.0 dropped the `profiles/node_modules` projection dir and ships the core
 // as a FLAT project-local install (`~/dsh-<version>/node_modules/@deepseek-ai`),
@@ -71,8 +73,15 @@ const defaultHome = join(homedir(), ".dsh")
 // So for 0.2.0+ point it at the flat install explicitly:
 //   DSH_CLIENT_BUNDLE=~/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js \
 //     node lib/build.mjs
+let workspaceBundle
+try {
+  workspaceBundle = createRequire(import.meta.url).resolve("@deepseek-ai/dsh-client-ui-workspace/client")
+} catch {
+  // Standalone installs may not have devDependencies; fall through to DSH homes.
+}
 const candidates = [
   ...(process.env.DSH_CLIENT_BUNDLE ? [process.env.DSH_CLIENT_BUNDLE] : []),
+  ...(workspaceBundle ? [workspaceBundle] : []),
   ...(envHome ? [bundleIn(envHome), fallbackBundleIn(envHome)] : []),
   bundleIn(defaultHome),
   fallbackBundleIn(defaultHome),

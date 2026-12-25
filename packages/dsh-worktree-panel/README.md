@@ -1,6 +1,6 @@
 # dsh-worktree-panel
 
-> 基于 [HeathHe/dsh-worktree-panel](https://github.com/HeathHe/dsh-worktree-panel) 与 [Limsanity/dsh-worktree-panel](https://github.com/Limsanity/dsh-worktree-panel) 的增强分支，当前维护仓库：[SuperMrBean/dsh-worktree-panel](https://github.com/SuperMrBean/dsh-worktree-panel)。
+> 基于 [HeathHe/dsh-worktree-panel](https://github.com/HeathHe/dsh-worktree-panel) 与 [Limsanity/dsh-worktree-panel](https://github.com/Limsanity/dsh-worktree-panel) 的增强分支，当前维护于 [SuperMrBean/dsh-plugins 的 `packages/dsh-worktree-panel`](https://github.com/SuperMrBean/dsh-plugins/tree/main/packages/dsh-worktree-panel)。
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web 界面增加 git worktree 维度的分支管理面板：在官方工作区/会话侧边栏之上，展示 **项目 → 主工作树 / 分支 worktree → 会话**，并保留官方列表的全部原有交互。
 
@@ -13,9 +13,9 @@
 从 GitHub 安装：
 
 ```sh
-dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel"
-# 指定分支或 tag
-dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel#<分支或tag>"
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-worktree-panel"
+# 指定分支或 tag（用 & 连接 path 参数）
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#<分支或tag>&path:/packages/dsh-worktree-panel"
 ```
 
 装完重启 `dsh web`，工作区侧边栏即出现 worktree 维度。
@@ -23,24 +23,26 @@ dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel#<分支或ta
 ### 升级
 
 ```sh
-dsh plugin --profile web add "github:SuperMrBean/dsh-worktree-panel#<分支或tag>"
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#<分支或tag>&path:/packages/dsh-worktree-panel"
 # 然后重启 dsh web
 ```
 
 ### 本地源码安装
 
-仓库已包含构建好的 `lib/client.js`。如果修改了 `lib/build.mjs` 的 patch 点，需要执行 `npm run build` 重新生成。
+仓库已包含构建好的 `lib/client.js`。如果修改了 `lib/build.mjs` 的 patch 点，需要执行 `pnpm run build` 重新生成。
 
 ```sh
-git clone https://github.com/SuperMrBean/dsh-worktree-panel.git
-cd dsh-worktree-panel
-npm run build     # 仅在修改 patch 后需要（需要本机已装 DSH，用于定位官方 ui-workspace bundle）
-dsh plugin --profile web add link:/绝对路径/到/dsh-worktree-panel
+git clone https://github.com/SuperMrBean/dsh-plugins.git
+cd dsh-plugins
+pnpm install
+cd packages/dsh-worktree-panel
+pnpm run build    # 仅在修改 patch 后需要
+dsh plugin --profile web add "link:$PWD"
 ```
 
 ### 源码开发
 
-用 `link:` 方式安装后，改动 `lib/build.mjs` 的 patch 点，或重新 `npm run build`，才会反映到 `lib/`。
+用 `link:` 方式安装后，改动 `lib/build.mjs` 的 patch 点，或重新 `pnpm run build`，才会反映到 `lib/`。
 
 ---
 
