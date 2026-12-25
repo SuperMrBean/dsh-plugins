@@ -212,6 +212,7 @@ const treeFixture = {
       workspaceId: "ws-main",
     },
   ],
+  handoffs: [{ parentSessionId: "s1", sessionId: "s4", status: "started" }],
   workspaces: [],
 }
 globalThis.fetch = async () => ({ ok: true, json: async () => treeFixture })
@@ -262,6 +263,7 @@ const t = (key, params) => {
     "wtp.quickSession": "临时会话",
     "wtp.quickSessionTooltip": "在 misc 工作区新建会话",
     "wtp.quickSessionMissing": "未找到 misc 工作区（标题或目录名）",
+    "wtp.handedOffSuffix": "已交接",
   }
   if (params) return (zh[key] ?? key) + ":" + JSON.stringify(params)
   return zh[key] ?? key
@@ -345,6 +347,7 @@ const checks = [
   ["nested session under worktree", html.includes("feature-01 里的会话")],
   ["session moved to branch shown once", (html.match(/data-row-key="session:s4"/g) || []).length === 1],
   ["moved session shown under branch, not main", html.indexOf('data-row-key="session:s4"') > html.indexOf('data-wtp-key="myapp/feature-01"')],
+  ["handed-off planning session is labelled", html.includes("主树上的会话 · 已交接")],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],
   ["dialog closed by default", !html.includes("创建分支") && !html.includes("Create branch")],

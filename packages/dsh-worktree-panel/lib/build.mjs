@@ -410,7 +410,7 @@ const HELPERS = `
 			var api = (0, react.useMemo)(() => __wtpApi(), []);
 			// Test seam (browser never sets it): SSR/render tests seed the initial tree.
 			var initialTree = typeof window !== "undefined" && window.__wtpInitialTree ? window.__wtpInitialTree : null;
-			var [tree, setTreeState] = (0, react.useState)(initialTree ? { repos: initialTree.repos || [], workspaces: initialTree.workspaces || [] } : { repos: [], workspaces: [] });
+			var [tree, setTreeState] = (0, react.useState)(initialTree ? { repos: initialTree.repos || [], workspaces: initialTree.workspaces || [], handoffs: Array.isArray(initialTree.handoffs) ? initialTree.handoffs : [] } : { repos: [], workspaces: [], handoffs: [] });
 			var treeStateRef = (0, react.useRef)(tree);
 			treeStateRef.current = tree;
 			var setTree = (next) => {
@@ -1749,22 +1749,26 @@ const HELPERS = `
 				})
 			] });
 		}
-		/** 通用设置里的工作树创建方式：默认当前会话进入新 worktree，也可改为新建会话。 */
+		/** 通用设置里的工作树创建方式：默认 fork 当前讨论到新 worktree，兼容旧的同会话/空白会话模式。 */
 		function __wtpWorktreeTaskModeRow({ t }) {
 			var api = (0, react.useMemo)(() => __wtpApi(), []);
-			var [state, setState] = (0, react.useState)({ loaded: false, mode: "enter-current", saving: false, error: null });
+			var [state, setState] = (0, react.useState)({ loaded: false, mode: "fork", saving: false, error: null });
+			var readMode = (c) => {
+				var mode = c && c.worktreeTaskMode;
+				return mode === "enter-current" || mode === "new-session" ? mode : "fork";
+			};
 			(0, react.useEffect)(() => {
 				api.getConfig().then((c) => {
-					var mode = c && c.worktreeTaskMode === "new-session" ? "new-session" : "enter-current";
+					var mode = readMode(c);
 					setState({ loaded: true, mode, saving: false, error: null });
-				}).catch((e) => setState({ loaded: true, mode: "enter-current", saving: false, error: String((e && e.message) || e) }));
+				}).catch((e) => setState({ loaded: true, mode: "fork", saving: false, error: String((e && e.message) || e) }));
 			}, [api]);
 			var save = (mode) => {
 				if (state.saving || mode === state.mode) return;
 				var previous = state.mode;
 				setState((s) => ({ ...s, mode, saving: true, error: null }));
 				api.setWorktreeTaskMode(mode).then((c) => {
-					var next = c && c.worktreeTaskMode === "new-session" ? "new-session" : "enter-current";
+					var next = readMode(c);
 					setState({ loaded: true, mode: next, saving: false, error: null });
 				}).catch((e) => {
 					setState({ loaded: true, mode: previous, saving: false, error: String((e && e.message) || e) });
@@ -1773,6 +1777,11 @@ const HELPERS = `
 			if (!state.loaded) return null;
 			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-settings-row", children: [
 				(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-settings-title", children: t("wtp.taskModeTitle") }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-worktree-task-mode", checked: state.mode === "fork", onChange: () => save("fork"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.taskModeFork") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.taskModeForkHint") })
+				] }),
 				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
 					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-worktree-task-mode", checked: state.mode === "enter-current", onChange: () => save("enter-current"), disabled: state.saving }),
 					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.taskModeEnter") }),
@@ -1795,6 +1804,41 @@ const HELPERS = `
 				(0, react_jsx_runtime.jsx)(__wtpWorktreeTaskModeRow, { t })
 			] });
 		}
+		/** Host 已创建且已被官方会话列表收到的 fork 子会话；每个父会话只交接一次。 */
+		function __wtpPendingHandoffId(tree, list, current, isOpened) {
+			if (typeof current !== "string" || current === "") return null;
+			var handoffs = tree && Array.isArray(tree.handoffs) ? tree.handoffs : [];
+			for (var i = handoffs.length - 1; i >= 0; i--) {
+				var handoff = handoffs[i];
+				if (!handoff || handoff.parentSessionId !== current || handoff.error || typeof handoff.sessionId !== "string") continue;
+				if (!list || !list.byId || !list.byId[handoff.sessionId]) continue;
+				if (typeof isOpened === "function" && isOpened(handoff.sessionId)) continue;
+				return handoff.sessionId;
+			}
+			return null;
+		}
+		/** 当前父会话最新的交接结果：失败需要展示；之后真正成功则返回 null。 */
+		function __wtpHandoffFailure(tree, current) {
+			if (typeof current !== "string" || current === "") return null;
+			var handoffs = tree && Array.isArray(tree.handoffs) ? tree.handoffs : [];
+			for (var i = handoffs.length - 1; i >= 0; i--) {
+				var handoff = handoffs[i];
+				if (!handoff || handoff.parentSessionId !== current) continue;
+				if (handoff.status === "ready" || handoff.status === "started") return null;
+				if (handoff.error) return handoff;
+			}
+			return null;
+		}
+		/** 交接还在等待本轮结束：客户端轮询 /tree，避免后台失败后没有任何反馈。 */
+		function __wtpScheduledHandoffId(tree, current) {
+			if (typeof current !== "string" || current === "") return null;
+			var handoffs = tree && Array.isArray(tree.handoffs) ? tree.handoffs : [];
+			for (var i = handoffs.length - 1; i >= 0; i--) {
+				var handoff = handoffs[i];
+				if (handoff && handoff.parentSessionId === current && handoff.status === "scheduled") return handoff.sessionId;
+			}
+			return null;
+		}
 `
 const SESSION_TREE_SIG = `function SessionTree({list,useSessionStatus,`
 expect(src, SESSION_TREE_SIG, "SessionTree signature")
@@ -1807,6 +1851,63 @@ const HOOK_ANCHOR = `useNativeDragAcceptance(nativeDragActive);`
 expect(src, HOOK_ANCHOR, "SessionTree hooks anchor")
 src = src.replace(HOOK_ANCHOR, HOOK_ANCHOR + `
 			const wtp = __wtpUseTopology();
+			const wtpOpenedHandoffsRef = (0, react.useRef)(null);
+			if (wtpOpenedHandoffsRef.current === null) wtpOpenedHandoffsRef.current = {};
+			const wtpHandoffId = __wtpPendingHandoffId(wtp.tree, list, current, (id) => {
+				if (wtpOpenedHandoffsRef.current[id]) return true;
+				try {
+					return window.sessionStorage.getItem("dsh-wtp.handoff.opened." + id) === "1";
+				} catch (e) {
+					return false;
+				}
+			});
+			(0, react.useEffect)(() => {
+				if (!workspaceReady || wtpHandoffId === null) return;
+				if (wtpOpenedHandoffsRef.current[wtpHandoffId]) return;
+				var storageKey = "dsh-wtp.handoff.opened." + wtpHandoffId;
+				try {
+					if (window.sessionStorage.getItem(storageKey) === "1") return;
+					window.sessionStorage.setItem(storageKey, "1");
+				} catch (e) {
+					/* storage unavailable：仍允许本次渲染交接一次 */
+				}
+				wtpOpenedHandoffsRef.current[wtpHandoffId] = true;
+				open(wtpHandoffId);
+			}, [workspaceReady, current, wtpHandoffId, open]);
+			const wtpHandoffFailure = __wtpHandoffFailure(wtp.tree, current);
+			const wtpHandoffFailureId = wtpHandoffFailure === null ? null : wtpHandoffFailure.sessionId;
+			const wtpHandoffErrorShownRef = (0, react.useRef)(null);
+			(0, react.useEffect)(() => {
+				if (wtpHandoffFailure !== null) {
+					var message = t("wtp.handoffFailed", { msg: wtpHandoffFailure.error });
+					if (wtpHandoffErrorShownRef.current !== message) {
+						wtpHandoffErrorShownRef.current = message;
+						wtp.setActionError(message);
+					}
+					return;
+				}
+				var previous = wtpHandoffErrorShownRef.current;
+				if (previous !== null) {
+					wtpHandoffErrorShownRef.current = null;
+					if (wtp.actionError === previous) wtp.setActionError(null);
+				}
+			}, [wtpHandoffFailureId, wtp.actionError, current, t]);
+			const wtpScheduledHandoffId = __wtpScheduledHandoffId(wtp.tree, current);
+			(0, react.useEffect)(() => {
+				if (!workspaceReady || wtpScheduledHandoffId === null) return;
+				let alive = true;
+				let timer = null;
+				const poll = () => {
+					if (!alive) return;
+					wtp.reloadDebounced();
+					timer = window.setTimeout(poll, 1000);
+				};
+				timer = window.setTimeout(poll, 1000);
+				return () => {
+					alive = false;
+					if (timer !== null) window.clearTimeout(timer);
+				};
+			}, [wtpScheduledHandoffId, workspaceReady, wtp.reloadDebounced]);
 			const [wtpExpanded, setWtpExpanded] = (0, react.useState)({});
 			// 会话行「展开其余 N 个 / 收起」的两态：0.2.1 的官方 SessionTree 换成了 watermark
 			// 状态（而且只升不降），0.2.0 的 sessionLimits / setSessionLimits 已经不在了。
@@ -2310,15 +2411,23 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											// 分支已展示的 ID 不能再用官方成员关系兜底到主工作树。
 											const linkedSessionIds = new Set();
 											for (const wt of (repo.worktrees || [])) for (const s of (wt.sessions || [])) linkedSessionIds.add(s.id);
+											// Fork 交接已完成的原会话继续留在主工作树，但加上标记，
+											// 避免与分支下的实施子会话同名而看起来像重复项。
+											const handedOffParents = new Set((wtp.tree.handoffs || []).filter((h) => h && h.status === "started" && !h.error).map((h) => h.parentSessionId));
+											const labelHandedOff = (n) => n && handedOffParents.has(n.id) ? {
+												...n,
+												...(typeof n.title === "string" ? { title: n.title + " · " + t("wtp.handedOffSuffix") } : {}),
+												...(typeof n.displayTitle === "string" ? { displayTitle: n.displayTitle + " · " + t("wtp.handedOffSuffix") } : {})
+											} : n;
 											const official = group.sessions.filter((n) => !linkedSessionIds.has(n.id) && blankOk(n));
 											const all = [];
 											const seen = new Set();
 											for (const n of official) {
-												if (n !== void 0 && !seen.has(n.id)) { seen.add(n.id); all.push(n); }
+												if (n !== void 0 && !seen.has(n.id)) { seen.add(n.id); all.push(labelHandedOff(n)); }
 											}
 											for (const s of (repo.sessions || [])) {
 												const live = list.byId[s.id];
-												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
+												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(labelHandedOff(live)); }
 											}
 											const overflow = all.length > COLLAPSED_SESSION_LIMIT ? {
 												expanded: wtpSessionsExpanded(group.key, all),
@@ -2678,10 +2787,14 @@ const ZH_KEYS = [
   '"wtp.migrateSkip": "跳过（{reason}）"',
   '"wtp.migrateActive": "有活跃会话"',
   '"wtp.taskModeTitle": "创建 worktree 后"',
-  '"wtp.taskModeEnter": "当前会话进入（默认）"',
-  '"wtp.taskModeEnterHint": "保留当前对话和上下文，把工作目录切到新 worktree，不新建会话"',
+  '"wtp.taskModeFork": "Fork 当前讨论到 worktree（推荐）"',
+  '"wtp.taskModeForkHint": "本轮结束后继承已完成的对话上下文，在新 worktree 的新会话中自动继续实施；原会话留在主工作树"',
+  '"wtp.handedOffSuffix": "已交接"',
+  '"wtp.handoffFailed": "worktree 交接失败：{msg}"',
+  '"wtp.taskModeEnter": "当前会话进入（兼容）"',
+  '"wtp.taskModeEnterHint": "保留同一会话，只切换当前目录，不新建会话；DSH 的官方工作区归属仍在主工作树"',
   '"wtp.taskModeNewSession": "新建会话"',
-  '"wtp.taskModeNewSessionHint": "保持当前会话不变，在 worktree 中另开会话并执行任务"',
+  '"wtp.taskModeNewSessionHint": "保持当前会话不变，在 worktree 中另开空白会话并执行任务，不继承讨论历史"',
 ]
 const EN_KEYS = [
   '"wtp.main": "Main worktree"',
@@ -2772,10 +2885,14 @@ const EN_KEYS = [
   '"wtp.migrateSkip": "Skipped ({reason})"',
   '"wtp.migrateActive": "active session"',
   '"wtp.taskModeTitle": "After creating a worktree"',
-  '"wtp.taskModeEnter": "Enter in this session (default)"',
-  '"wtp.taskModeEnterHint": "Keep this conversation and switch its working directory; no extra session is created"',
+  '"wtp.taskModeFork": "Fork this discussion into the worktree (recommended)"',
+  '"wtp.taskModeForkHint": "After this turn, continue in a new worktree session with completed conversation history; the original stays in the main worktree"',
+  '"wtp.handedOffSuffix": "handed off"',
+  '"wtp.handoffFailed": "worktree handoff failed: {msg}"',
+  '"wtp.taskModeEnter": "Enter in this session (legacy)"',
+  '"wtp.taskModeEnterHint": "Keep the same session and only switch its working directory; DSH still assigns its official workspace to the main worktree"',
   '"wtp.taskModeNewSession": "Start a new session"',
-  '"wtp.taskModeNewSessionHint": "Keep this session unchanged and start another session in the worktree to run the task"',
+  '"wtp.taskModeNewSessionHint": "Keep this session unchanged and start a blank worktree session without the discussion history"',
 ]
 const ZH_ANCHOR = `"time.ago":\`{t}前\``
 const EN_ANCHOR = `"time.ago":\`{t} ago\``

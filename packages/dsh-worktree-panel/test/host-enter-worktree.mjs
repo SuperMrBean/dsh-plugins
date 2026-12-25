@@ -1,5 +1,5 @@
-// Host test for the configurable worktree_task behavior:
-// default = current session enters the new worktree; new-session = legacy.
+// Host test for the explicitly selected legacy worktree_task behaviors:
+// enter-current moves the same session's cwd; new-session creates a blank one.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -26,6 +26,7 @@ await writeFile(join(dshHome, "worktree-panel.json"), JSON.stringify({
   version: 1,
   root: "",
   worktreeRoot: "",
+  worktreeTaskMode: "enter-current",
   repos: [{ name: "demo-app", path: repo }],
 }))
 
@@ -177,7 +178,7 @@ try {
 
   const finalConfig = await handleGetConfig(ctx)
   assert.equal(finalConfig.worktreeTaskMode, "new-session")
-  console.log("host enter-worktree test OK: default enters current session; setting preserves legacy new-session")
+  console.log("host enter-worktree test OK: explicit enter-current and new-session modes still work")
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

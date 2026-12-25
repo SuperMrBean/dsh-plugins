@@ -31,7 +31,7 @@ const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "s
 
 const GUIDANCE = "本机已安装 dsh-worktree-panel 插件（DSH Web GUI 的 worktree 分支管理面板）：为 git 项目增加 worktree 维度——项目组内展示主工作树与各分支 worktree，可创建/删除 worktree、切换主分支。worktree 默认存于 <项目>/.dsh/workspaces/，可在设置中改为全局路径。用户提到「worktree 面板 / 分支管理」时即指本插件。"
 
-const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=enter-current）会把当前会话的工作目录切到新 worktree，保留当前对话和上下文、不新建会话，然后继续在当前会话完成任务；如果插件设置 worktreeTaskMode=new-session，则会在 worktree 中新建一个 DSH 会话并自动注入 task。不要在 enter-current 模式下再调用 worktree_session 另开会话。项目名用 worktree 面板里的项目名。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；否则自动按此规则生成，并在调用时把 branch 传进去。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。"
+const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；否则自动按此规则生成，并在调用时把 branch 传进去。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。"
 
 // ---------------------------------------------------------------------------
 // git helpers
@@ -352,18 +352,19 @@ function defaultManifest() {
     // 空 = 项目内 .dsh/workspaces；绝对路径 = 全局 <root>/<项目>/<分支>；
     // SIBLING_SENTINEL = 主工作树同级 <项目父目录>/<项目名>-<分支>
     worktreeRoot: "",
-    // enter-current（默认）= worktree_task 把当前会话切到新 worktree；
-    // new-session = 保留旧行为，在新 worktree 中另开一个会话。
-    worktreeTaskMode: "enter-current",
+    // fork（默认）= 本轮结束后从当前讨论会话 fork 到新 worktree 继续实施；
+    // enter-current = 兼容旧行为，同一会话只切工作目录；
+    // new-session = 保留旧行为，在新 worktree 中另开空白会话。
+    worktreeTaskMode: "fork",
     repos: [],
   }
 }
 
-const WORKTREE_TASK_MODES = ["enter-current", "new-session"]
+const WORKTREE_TASK_MODES = ["fork", "enter-current", "new-session"]
 
-/** 读取稳定的 worktree 创建模式；旧 manifest 缺字段时默认当前会话进入。 */
+/** 读取稳定的 worktree 创建模式；旧 manifest 缺字段时使用带上下文的 fork 交接。 */
 function worktreeTaskModeOf(manifest) {
-  return manifest?.worktreeTaskMode === "new-session" ? "new-session" : "enter-current"
+  return WORKTREE_TASK_MODES.includes(manifest?.worktreeTaskMode) ? manifest.worktreeTaskMode : "fork"
 }
 
 /**
@@ -1509,20 +1510,11 @@ function inferTaskKind(task, kind) {
   return "feature"
 }
 
-/**
- * Create and start a fresh session in an already materialized directory.
- * Shared by new-worktree and existing-target dispatch so model/preset selection,
- * workspace attachment and background task injection stay identical.
- */
-async function startSessionTask(ctx, { target, workspaceObj, task, exec }) {
-  const agents = ctx.get("agents")
-  if (!agents) throw new Error("agents 服务不可用")
-  const defaultModel = ctx.get("agentDefaultModel")
-  const presets = ctx.get("agentPresets")
-
+/** Resolve the model for a new agent: deployment default, then the caller's model. */
+function modelSelectionFor(ctx, exec) {
   let selection = null
   try {
-    const sel = defaultModel?.currentSelection?.()
+    const sel = ctx.get("agentDefaultModel")?.currentSelection?.()
     if (sel?.provider && sel?.model) selection = sel
   } catch {
     /* fall through to caller model */
@@ -1531,16 +1523,48 @@ async function startSessionTask(ctx, { target, workspaceObj, task, exec }) {
     const caller = exec?.agent?.options
     if (caller?.provider && caller?.model) selection = { provider: caller.provider, model: caller.model }
   }
-  if (!selection) throw new Error("无法确定模型：请先配置默认模型")
+  return selection
+}
 
-  let presetId = null
-  if (presets) {
+/** Resolve a requested preset, falling back to the deployment default. */
+async function presetSelectionFor(ctx, preferred, strict = false) {
+  const presets = ctx.get("agentPresets")
+  if (!presets) return { presets: null, presetId: null }
+  const candidates = []
+  if (typeof preferred === "string" && preferred !== "") candidates.push(preferred)
+  candidates.push(undefined)
+  for (const candidate of candidates) {
     try {
-      presetId = (await presets.resolve(undefined)).id
-    } catch {
-      presetId = null
+      const preset = await presets.resolve(candidate)
+      if (typeof preset?.id === "string" && preset.id !== "") return { presets, presetId: preset.id }
+    } catch (error) {
+      // A fork must not silently downgrade a missing source preset to a
+      // different tool/permission composition. Only the default lookup falls back.
+      if (strict && typeof candidate === "string") {
+        throw new Error(`无法恢复来源会话的 agent preset「${candidate}」：${String(error?.message ?? error)}`)
+      }
+      /* try the next candidate */
     }
   }
+  return { presets, presetId: null }
+}
+
+async function configureAgent(agentCtx, selection, presets, presetId) {
+  installModelSelection(agentCtx, { current: selection, assembled: undefined })
+  if (presetId !== null && presets) await presets.mount(agentCtx, presetId)
+}
+
+/**
+ * Create and start a fresh session in an already materialized directory.
+ * Shared by new-worktree and existing-target dispatch so model/preset selection,
+ * workspace attachment and background task injection stay identical.
+ */
+async function startSessionTask(ctx, { target, workspaceObj, task, exec }) {
+  const agents = ctx.get("agents")
+  if (!agents) throw new Error("agents 服务不可用")
+  const selection = modelSelectionFor(ctx, exec)
+  if (!selection) throw new Error("无法确定模型：请先配置默认模型")
+  const { presets, presetId } = await presetSelectionFor(ctx)
 
   const sessionId = SessionId(`session-${randomUUID()}`)
   const { agent } = await agents.create({
@@ -1548,8 +1572,7 @@ async function startSessionTask(ctx, { target, workspaceObj, task, exec }) {
     meta: { cwd: target, ...(presetId !== null ? { agentPreset: presetId } : {}) },
     agentOptions: { provider: selection.provider, model: selection.model },
     setup: async (agentCtx) => {
-      installModelSelection(agentCtx, { current: selection, assembled: undefined })
-      if (presetId !== null && presets) await presets.mount(agentCtx, presetId)
+      await configureAgent(agentCtx, selection, presets, presetId)
     },
   })
 
@@ -1570,6 +1593,134 @@ async function startSessionTask(ctx, { target, workspaceObj, task, exec }) {
     source: { kind: "user" },
   }))
   return sessionId
+}
+
+/** Latest completed-turn boundary, matching DSH's own default fork point. */
+function latestCompletedPrefixBoundary(events) {
+  const lastTurnEnd = events.findLast((event) => event.type === "turn/end")
+  if (lastTurnEnd === undefined) return undefined
+  let boundary = lastTurnEnd.seq
+  for (const next of events.slice(boundary + 1)) {
+    if (next.type === "turn/start" || (next.type === "user/message" && next.surfaceOp === "append") || next.type === "agent/inbox/spliced") break
+    boundary = next.seq
+  }
+  return boundary
+}
+
+const HANDOFF_IDLE_TIMEOUT_MS = 10 * 60 * 1000
+
+/** Wait for the discussion turn to finish without leaving a handoff pending forever. */
+function waitForSourceIdle(sourceAgent) {
+  let timer = null
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("等待当前会话结束本轮超时（10 分钟）；未创建交接会话，请结束当前回复后重试")), HANDOFF_IDLE_TIMEOUT_MS)
+    timer.unref?.()
+  })
+  return Promise.race([Promise.resolve(sourceAgent.whenIdle()), timeout]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
+
+/** Recent parent → implementation-session handoffs, exposed in /tree for the client. */
+const handoffsBySession = new Map()
+const pendingHandoffParents = new Set()
+function handoffRecords(now = Date.now()) {
+  for (const [id, record] of handoffsBySession) {
+    if (now - record.createdAt > 24 * 60 * 60 * 1000) handoffsBySession.delete(id)
+  }
+  while (handoffsBySession.size > 100) handoffsBySession.delete(handoffsBySession.keys().next().value)
+  return Array.from(handoffsBySession.values(), (record) => ({ ...record }))
+}
+
+/**
+ * Fork the planning conversation *after its current turn has completed*, into
+ * a Session whose immutable starting cwd is the new worktree. DSH workspace
+ * membership is derived from that header cwd, so attaching this child to the
+ * worktree workspace gives the correct official ownership (unlike
+ * workingDirectory.set, which cannot re-home an existing Session).
+ */
+async function completeForkHandoff(ctx, { sourceId, sourceAgent, childId, target, workspaceObj, task, repoName, branch, workspaceId }) {
+  const record = handoffsBySession.get(String(childId))
+  let observation = null
+  let childHandle = null
+  let handedOff = false
+  try {
+    await waitForSourceIdle(sourceAgent)
+    const sessionQuery = ctx.get("sessionQuery")
+    const agents = ctx.get("agents")
+    if (typeof sessionQuery?.observeSession !== "function" || typeof agents?.createFromData !== "function") {
+      throw new Error("当前 DSH 不支持带上下文的会话交接（缺少 session fork 能力）")
+    }
+    observation = await sessionQuery.observeSession(sourceId)
+    const events = await observation.data.readEvents()
+    const at = latestCompletedPrefixBoundary(events)
+    if (at === undefined) throw new Error("当前讨论会话还没有已完成的轮次可供交接")
+    const selection = modelSelectionFor(ctx, null)
+    if (!selection) throw new Error("无法确定模型：请先配置默认模型")
+    // The header records the preset the Session was created with. A user may
+    // switch presets later, so prefer the live/prepared projection just as
+    // DSH's own fork controller does.
+    const projectedPreset = observation.projections?.values?.agentPreset
+    const sourcePreset = projectedPreset !== undefined ? projectedPreset : observation.header.agentPreset
+    const { presets, presetId } = await presetSelectionFor(ctx, sourcePreset, true)
+    const childData = await observation.data.fork(childId, {
+      at,
+      meta: { cwd: target, ...(presetId !== null ? { agentPreset: presetId } : {}) },
+    })
+    childHandle = await agents.createFromData(childData, {
+      mode: "create",
+      agentOptions: { provider: selection.provider, model: selection.model },
+      setup: async (agentCtx) => {
+        await configureAgent(agentCtx, selection, presets, presetId)
+      },
+    })
+    const childAgent = childHandle.agent
+    await workspaceObj.attachSession(childId)
+    invalidateTreeCache()
+    if (record) record.status = "ready"
+    await childAgent.whenIdle()
+    childAgent.followup(createUserMessage({
+      content: [{ type: "text", text: [
+        "你正在新 worktree 中接手一段已确认的讨论，并继续实施。",
+        `来源会话：${String(sourceId)}`,
+        `项目：${repoName}`,
+        `分支：${branch}`,
+        `worktree 目录：${target}`,
+        `工作区：${workspaceId ?? workspaceObj.id ?? "(未注册)"}`,
+        "",
+        "继承的对话已经包含需求与方案。下面是在新 worktree 中要执行的任务：",
+        task,
+        "",
+        "请确认当前工作目录是上述 worktree，然后直接继续实施；不要回到主工作树修改文件，也不要重复已经完成的讨论。",
+      ].join("\n") }],
+      source: { kind: "user" },
+    }))
+    if (record) record.status = "started"
+    handedOff = true
+    invalidateTreeCache()
+  } catch (error) {
+    const message = String(error?.message ?? error)
+    if (childHandle !== null && !handedOff && typeof childHandle.dispose === "function") {
+      try {
+        await childHandle.dispose()
+      } catch (disposeError) {
+        console.warn("dsh-worktree-panel: failed to dispose unfinished handoff child:", String(disposeError?.message ?? disposeError))
+      }
+    }
+    if (record) {
+      record.status = "failed"
+      record.error = message
+    }
+    invalidateTreeCache()
+    console.warn("dsh-worktree-panel: fork handoff failed:", message)
+  } finally {
+    pendingHandoffParents.delete(String(sourceId))
+    try {
+      observation?.[Symbol.dispose]?.()
+    } catch {
+      /* observation disposal is best effort */
+    }
+  }
 }
 
 /**
@@ -1603,6 +1754,18 @@ async function handleWorktreeTask(ctx, args, exec) {
   const taskMode = worktreeTaskModeOf(manifest)
   const workingDirectory = ctx.get("workingDirectory")
   const callerAgent = exec && exec.agent
+  const sourceId = callerAgent !== undefined ? String(callerAgent.session?.id ?? callerAgent.id ?? "") : ""
+  if (taskMode === "fork") {
+    if (callerAgent === undefined || typeof callerAgent.whenIdle !== "function" || sourceId === "") {
+      throw new Error("当前会话无法交接新 worktree：缺少可 fork 的调用会话。请在设置中切换创建方式。")
+    }
+    if (typeof ctx.get("sessionQuery")?.observeSession !== "function" || typeof ctx.get("agents")?.createFromData !== "function") {
+      throw new Error("当前会话无法交接新 worktree：DSH 缺少 session fork 能力")
+    }
+    if (pendingHandoffParents.has(sourceId)) {
+      throw new Error("当前会话已有一个等待接手的 worktree，请等待本轮交接完成后再创建新的 worktree。")
+    }
+  }
   if (taskMode === "enter-current") {
     if (callerAgent === undefined) {
       throw new Error("当前会话无法进入新 worktree：缺少调用会话。可在插件设置中把创建方式改为「新建会话」。")
@@ -1662,7 +1825,50 @@ async function handleWorktreeTask(ctx, args, exec) {
     throw new Error(`注册 worktree 工作区失败：${String(error)}`)
   }
 
-  // 3a. 默认把当前会话的工作目录切到新 worktree，保留上下文、不新建会话。
+  // 3. 默认交接：讨论仍在当前会话中完成；本轮结束后 fork 一个以 worktree
+  // 为初始目录的子会话，继承讨论上下文并归属新工作区，再自动开始实施。
+  if (taskMode === "fork") {
+    const childId = SessionId(`session-${randomUUID()}`)
+    // attachSession validates header.cwd against the registry's canonical
+    // workspace path; never give the fork a symlink spelling of that path.
+    const forkPath = typeof workspaceObj?.path === "string" && workspaceObj.path !== "" ? workspaceObj.path : target
+    handoffsBySession.set(String(childId), {
+      parentSessionId: sourceId,
+      sessionId: String(childId),
+      repo: repo.name,
+      branch,
+      path: forkPath,
+      workspaceId: workspaceId ?? workspaceObj?.id ?? null,
+      status: "scheduled",
+      createdAt: Date.now(),
+    })
+    pendingHandoffParents.add(sourceId)
+    invalidateTreeCache()
+    void completeForkHandoff(ctx, {
+      sourceId,
+      sourceAgent: callerAgent,
+      childId,
+      target: forkPath,
+      workspaceObj,
+      task,
+      repoName: repo.name,
+      branch,
+      workspaceId: workspaceId ?? workspaceObj?.id ?? null,
+    })
+    return [
+      "已创建 worktree，将在本轮对话结束后自动交接到新会话：",
+      `项目：${repo.name}  分支：${branch}`,
+      ...(baseNote ? [baseNote] : []),
+      `worktree 目录：${forkPath}`,
+      `目标工作区：${workspaceId ?? "(未注册)"}`,
+      `即将创建的实施会话：${String(childId)}`,
+      `任务：${task}`,
+      "",
+      "当前会话保留在原工作区，作为需求讨论记录。本轮请正常结束回复，不要继续在当前会话实施，也不要再调用 worktree_session 或 worktree_task。交接完成后会在新的 worktree 会话中继承本轮已完成的对话并自动继续；若新会话没有自动打开，可在该 worktree 分支下点击它。",
+    ].join("\n")
+  }
+
+  // 3b. 兼容设置：把当前会话的工作目录切到新 worktree，不新建会话。
   if (taskMode === "enter-current") {
     let entered = target
     try {
@@ -1682,7 +1888,7 @@ async function handleWorktreeTask(ctx, args, exec) {
     ].join("\n")
   }
 
-  // 3b. 由设置选择「新建会话」时，在该目录下新建并启动一个会话，默认模型 + 默认预设。
+  // 3c. 兼容设置「新建会话」：在该目录下新建并启动一个空白会话，默认模型 + 默认预设。
   const sessionId = await startSessionTask(ctx, { target, workspaceObj, task, exec })
 
   invalidateTreeCache()
@@ -1703,7 +1909,7 @@ function registerWorktreeTaskTool(ctx) {
   return defineTool({
     name: "worktree_task",
     description:
-      "为指定项目创建一个新分支和 git worktree 并注册为工作区。创建前会 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改动主工作树的本地分支），已有分支只在可快进时先快进。默认（worktreeTaskMode=enter-current）把当前会话的工作目录切到新 worktree，保留上下文且不新建会话；若插件设置 worktreeTaskMode=new-session，则在 worktree 中新建一个 DSH 会话并注入 task。用于用户要求「创建 worktree 并修复/实现 xxx」时隔离工作。分支名必须为英文、用小写连字符命名：修复类 → fix/<kebab>，实现/功能类 → feature/<kebab>；省略 branch 时由工具按 kind/任务自动推断，但若无法生成英文名会要求你补传。",
+      "为指定项目创建一个新分支和 git worktree 并注册为工作区。创建前会 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改动主工作树的本地分支），已有分支只在可快进时先快进。默认（worktreeTaskMode=fork）会在本轮结束后从当前讨论会话 fork 一个继承已完成对话历史的新会话，以新 worktree 为初始目录、归属该 worktree 的工作区并自动注入 task 开始实施；原会话留在原工作区。可在当前主工作树会话中先讨论需求、确定分支名后再调用；调用后正常结束本轮，不要继续在当前会话实施，也不要再调用 worktree_session。兼容模式 enter-current 只切换同一会话的当前工作目录（官方工作区归属不变）；new-session 另开空白会话（不继承对话）。用于用户要求「创建 worktree 并修复/实现 xxx」时隔离工作。分支名必须为英文、用小写连字符命名：修复类 → fix/<kebab>，实现/功能类 → feature/<kebab>；省略 branch 时由工具按 kind/任务自动推断，但若无法生成英文名会要求你补传。",
     parameters: {
       repo: { type: "string", required: true, description: "worktree 面板中的项目名。" },
       task: { type: "string", required: true, description: "在该 worktree 新会话中要完成的任务（修复/实现内容）。" },
@@ -2246,7 +2452,7 @@ export function apply(ctx, config) {
     {
       kind: "exact",
       path: `${API_PREFIX}/tree`,
-      handler: routeHandler(async () => [200, await buildTreeCached(ctx)]),
+      handler: routeHandler(async () => [200, { ...(await buildTreeCached(ctx)), handoffs: handoffRecords() }]),
     },
     {
       kind: "exact",
@@ -2346,6 +2552,7 @@ export {
   handleWorktreeSession,
   handleWorktreeSessionContinue,
   handleWorktreeTask,
+  handoffRecords,
   inject,
   MANIFEST_PATH,
   startSessionTask,
