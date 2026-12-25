@@ -1,0 +1,2448 @@
+
+window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var module={exports:{}};var exports=module.exports;Object.defineProperty(exports,Symbol.toStringTag,{value:`Module`});let _deepseek_ai_dsh_client_ui_primitives_client=require("@deepseek-ai/dsh-client-ui-primitives/client");let react=require("react");let _deepseek_ai_dsh_client_store=require("@deepseek-ai/dsh-client-store");let _deepseek_ai_cordis=require("@deepseek-ai/cordis");let react_jsx_runtime=require("react/jsx-runtime");function SessionMenu({target,dismiss,renderSlot}){const hookContext=(0,react.useMemo)(()=>[true,open=>{if(!open)dismiss()}],[dismiss]);if(target.kind!==`session`)return null;return renderSlot(`sidebar.workspaces.session.menu.item`,target.value,{hookContext})}const menuOpenStateFactory=(_standard,state)=>()=>state;function createWorkspaceShortcutControls(){const state=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)({searchRequest:0,addRequested:false,directoryBusy:false,renameTarget:null});return{state,search:()=>{state.set({...state.getSnapshot(),searchRequest:state.getSnapshot().searchRequest+1})},add:()=>{state.set(state.getSnapshot().directoryBusy?state.getSnapshot():{...state.getSnapshot(),addRequested:true})},closeAdd:()=>{state.set({...state.getSnapshot(),addRequested:false})},directoryBusy:busy=>{state.set({...state.getSnapshot(),directoryBusy:busy})},rename:(sessionId,currentTitle)=>{state.set({...state.getSnapshot(),renameTarget:{sessionId,currentTitle}})},closeRename:()=>{state.set({...state.getSnapshot(),renameTarget:null})}}}function installWorkspaceShortcuts(ctx,navigation,controls,archiveSession,reportForkFailure,markSession){const t=ctx.locale.bind(`workspace`);const current=()=>Object.values(ctx.sessions.list.getSnapshot().byId).find(row=>(row.retainedBy.mainView??0)>0);const addReason=()=>ctx.slots.entries(`sidebar.workspaces.directoryFlow`).length===0?t(`shortcut.noPicker`):controls.state.getSnapshot().directoryBusy?t(`shortcut.directoryBusy`):null;const register=(id,label,aliases,code,modifiers,webModifiers,resolve)=>{ctx.effect(()=>ctx.shortcuts.register({id,label,aliases,defaults:{"desktop:macos":{code,modifiers},"desktop:windows":{code,modifiers},"desktop:linux":{code,modifiers},"web:macos":{code,modifiers:webModifiers},"web:windows":{code,modifiers:webModifiers}},regions:[`page`,`editable`],modals:[`sidebar`],resolve}),`ui-workspace: ${id}`)};register(`session.new`,()=>t(`session.new`),[`new session`,`new chat`],`KeyN`,[`primary`],[`primary`,`alt`],()=>({status:`handled`,run:()=>{navigation.startSession()}}));register(`session.search`,()=>t(`search.sessions.aria`),[`search sessions`],`KeyK`,[`primary`],[`primary`,`alt`],()=>({status:`handled`,run:controls.search}));register(`workspace.add`,()=>t(`workspace.add`),[`add workspace`,`open folder`],`KeyO`,[`primary`],[`primary`,`alt`],()=>{const reason=addReason();return reason===null?{status:`handled`,run:controls.add}:{status:`blocked`,reason}});register(`session.rename`,()=>t(`rename.session.title`),[`rename session`],`KeyG`,[`primary`,`alt`],[`primary`,`alt`],context=>{const target=current();return target===void 0||target.blank||context.modal!==null&&context.modal!==`sidebar`||ctx.layout.panelInfo.getSnapshot().activePanelId!==null?{status:`blocked`,reason:t(`shortcut.noSession`)}:{status:`handled`,run:()=>{controls.rename(target.id,target.title?.trim()??``)}}});register(`session.fork`,()=>t(`menu.fork`),[`fork session`],`KeyF`,[`primary`,`alt`],[`primary`,`shift`],()=>{const target=current();if(target===void 0)return{status:`blocked`,reason:t(`shortcut.noSession`)};if(target.blank)return{status:`blocked`,reason:t(`shortcut.noCompletedTurn`)};return{status:`handled`,run:()=>{navigation.forkSession(target.id).catch(error=>{const unavailable=error instanceof Error&&error.name===`SessionForkError`&&error.rpcError.code===`session/fork-unavailable`;reportForkFailure(unavailable?`unavailable`:`failed`);if(!unavailable)console.warn(`session fork rejected:`,error)})}}});register(`session.archive`,()=>t(`menu.archiveSession`),[`archive session`],`KeyA`,[`primary`,`shift`],[`primary`,`alt`],()=>{const target=current();return target===void 0?{status:`blocked`,reason:t(`shortcut.noSession`)}:{status:`handled`,run:()=>{archiveSession(target.id)}}});ctx.effect(()=>ctx.shortcuts.register({id:`session.toggleRead`,label:()=>t(`shortcut.toggleRead`),aliases:[`mark as read`,`mark as unread`,`toggle unread`],defaults:{"desktop:macos":{code:`KeyU`,modifiers:[`primary`,`shift`]},"desktop:windows":{code:`KeyU`,modifiers:[`primary`,`shift`]},"web:macos":{code:`KeyU`,modifiers:[`primary`,`shift`]},"web:windows":{code:`KeyU`,modifiers:[`primary`,`shift`]}},regions:[`page`,`editable`],modals:[],resolve:context=>{const target=current();if(target===void 0||target.blank)return{status:`blocked`,reason:t(`shortcut.noSession`)};if(!ctx.remoteAccess.source(`session`,target.id,`sessionStatus/mark`).getSnapshot())return{status:`pass`};if(context.modal!==null)return{status:`blocked`,reason:t(`shortcut.closeDialog`)};if(ctx.layout.panelInfo.getSnapshot().activePanelId!==null)return{status:`blocked`,reason:t(`shortcut.closePanel`)};if(ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(target.id))return{status:`blocked`,reason:t(`shortcut.archivedReading`)};const status=ctx.uiSession.sessionStatus;if(!status.readingReady.getSnapshot())return{status:`blocked`,reason:t(`shortcut.readingUnavailable`)};const unread=status.getSnapshot().get(target.id)?.completionUnread===true;return{status:`handled`,run:()=>{markSession(target.id,!unread)}}}}),`ui-workspace: session.toggleRead`)}function projectedString(values,key){if(values===void 0)return void 0;const value=Reflect.get(values,key);return typeof value===`string`?value:void 0}function selectSessionDirectory(state,sessionId){return projectedString(state.projectionsBySession[sessionId]?.values,`workingDirectory`)??projectedString(state.byId[sessionId]?.projectionValues,`workingDirectory`)??state.byId[sessionId]?.cwd}function single(search,target){if(!search||!target)return null;let query=getQuery(search);if(!isPrepared(target))target=getPrepared(target);if((query.bitflags&target._bitflags)!==query.bitflags)return null;let result=!query.hasSpace&&query.lowerCodes.length===2?algorithm2(query,target):algorithm(query,target);return result&&materialize(result)}function go(search,targets,options){if(targets instanceof SnapshotTargets)return goSnapshot(search,targets,options);let key=options?.key;let keys=!key&&options?.keys;let firstTarget=targets[0];if(!key&&!keys&&typeof firstTarget===`object`&&firstTarget!==null&&!isPrepared(firstTarget))throw new Error(`fuzzysort: key or keys is required when searching object targets`);if(!search)return all(targets,options);let query=getQuery(search);if(keys)return goKeys(query,targets,options);let searchBitflags=query.bitflags;let twoChar=!query.hasSpace&&query.lowerCodes.length===2;let threshold=denormalizeScore(options?.threshold??.5);let limit=getLimit(options);let scoreFn=options?.scoreFn;let resultCount=0;let limited=0;let getter=key&&makeGetter(key);for(let i=0;i<targets.length;i++){let obj=targets[i];let target=key?getter===null?obj[key]:getter(obj):obj;if(!target)continue;if(!isPrepared(target))target=getPrepared(target);if((searchBitflags&target._bitflags)!==searchBitflags)continue;let result=twoChar?algorithm2(query,target):algorithm(query,target);if(result===null)continue;let resultScore=result._score;if(scoreFn){result=materialize(result,key?obj:void 0);resultScore=scoreFn(result);if(!resultScore)continue;result._score=resultScore=denormalizeScore(resultScore)}if(resultScore<threshold)continue;let room=resultCount<limit;if(room)resultCount++;else{limited++;if(resultScore<=heap.peek()._score)continue}if(!scoreFn)result=materialize(result,key?obj:void 0);room?heap.add(result):heap.replaceTop(result)}return finishResults(resultCount,limited)}function highlight(result,open=`<b>`,close=`</b>`,threshold=.5){let callback=typeof open===`function`?open:null;let target=result.target;if(result._bestKeyScore!==void 0&&normalizeScore(result._score)<normalizeScore(result._bestKeyScore)*threshold)return callback?[target]:target;let raw=result._indexes;let indexes=raw===void 0?result.indexes:raw.slice(0,raw.len??raw.length).sort((a,b)=>a-b);if(!indexes.length)return callback?[target]:target;let output=callback?[]:``;let lastIndex=0;let matchI=0;for(let i=0;i<indexes.length;){let start=indexes[i++];let end=start+1;while(indexes[i]===end){i++;end++}let before=target.slice(lastIndex,start);let match=target.slice(start,end);if(callback)output.push(before,callback(match,matchI++));else output+=before+open+match+close;lastIndex=end}if(callback)output.push(target.slice(lastIndex));else output+=target.slice(lastIndex);return output}function score(result){let value=result.score;return value===void 0?normalizeScore(result._score):value}function remap(mappings){for(let char in mappings){remappings[char]=mappings[char];if(char.charCodeAt(0)<128)customAsciiRemappings=true}cleanup()}function prepare(target){return prepTarget(target)}function snapshot(targets,options){return new SnapshotTargets(targets,options)}function cleanup(){targetCache.clear();searchCache.clear();heap.clear();simpleMatch=[];strictMatch=[];seen=[];seenAt=[];changes=[];partials=[];spaceScores=[];partIndexes=[];winnerIndexes=[];winnerScores=[];winnerKeys=[];keyTargets=[];keyResults=[];candidateBitOffsets=[];seenGeneration=0}function goSnapshotValues(search,snapshot,options,singleChar){let targets=snapshot._targets;let objects=snapshot._objects;let threshold=denormalizeScore(options?.threshold??.5);let limit=getLimit(options);let scoreFn=options?.scoreFn;let searchLen=search.lowerCodes.length;let shortSearch=!search.hasSpace&&searchLen<=3;let twoChar=!search.hasSpace&&searchLen===2;let rows=snapshot._candidateRows;let rowsLength=snapshot._candidateLength;let matchedRows=snapshot._rows;let matchedCount=0;let resultCount=0;let limited=0;for(let n=0;n<rowsLength;n++){let i=rows===null?n:rows[n];let target=targets[i];if(target===noTarget||(search.bitflags&target._bitflags)!==search.bitflags)continue;let targetShort=shortSearch&&target.target.length<65535;let cutoff=!scoreFn&&threshold===-INF&&resultCount>=limit?heap.peek()._score:-INF;let result;if(singleChar&&targetShort)result=algorithm1(search,target,snapshot._first,i);else if(twoChar&&targetShort){let start=snapshot._offsets[i];let end=snapshot._offsets[i+1];result=algorithm2(search,target,snapshot._beginnings,start,end,cutoff)}else if(twoChar)result=algorithm2(search,target,null,0,0,cutoff);else if(targetShort){let start=snapshot._offsets[i];let end=snapshot._offsets[i+1];result=algorithm(search,target,false,false,false,true,snapshot._beginnings,start,end,cutoff)}else result=algorithm(search,target,false,false,false,true,null,0,0,cutoff);if(result===null)continue;matchedRows[matchedCount++]=i;if(result===prunedMatch){limited++;continue}let resultScore=result._score;if(scoreFn){result=materialize(result,objects?.[i]);resultScore=scoreFn(result);if(!resultScore)continue;result._score=resultScore=denormalizeScore(resultScore)}if(resultScore<threshold)continue;let room=resultCount<limit;if(room)resultCount++;else{limited++;if(resultScore<=heap.peek()._score)continue}if(objects&&!scoreFn)result=materialize(result,objects[i]);room?heap.add(result):heap.replaceTop(result)}snapshot._matchedRowsLen=matchedCount;return finishResults(resultCount,limited,!objects&&!scoreFn&&materialize)}function goSnapshot(search,snapshot,options){if(options?.key||options?.keys)throw new Error(`fuzzysort: key/keys must be provided to snapshot(), not go()`);snapshot._finish();if(!search)return allSnapshot(snapshot,options);let query=getQuery(search);let backtrack=snapshot._backtrack(query,options);if(backtrack)return backtrack;snapshot._beginSearch(query);try{let results;if(snapshot._mode<2){let searchLen=query.lowerCodes.length;let code=query.lowerCodes[0];results=goSnapshotValues(query,snapshot,options,searchLen===1&&code>=97&&code<=122)}else results=goKeys(query,snapshot._objects,options,snapshot);snapshot._endSearch(query);snapshot._remember(query,results,options);return results}catch(error){snapshot._resetSearch();throw error}}function goKeys(query,objects,options,snapshot){let indexed=snapshot!==void 0;let keys=indexed?null:options.keys;let getters=indexed?null:keys.map(makeGetter);let targets=indexed?snapshot._targets:null;let keysLength=indexed?snapshot._keysLength:keys.length;let searchBitflags=query.bitflags;let hasSpace=query.hasSpace;let spaceCount=query.parts.length;let threshold=denormalizeScore(options?.threshold??.5);let limit=getLimit(options);let searchLen=query.lowerCodes.length;let short=indexed&&!hasSpace&&searchLen<=3;let twoChar=!hasSpace&&searchLen===2;let code=query.lowerCodes[0];let singleChar=short&&searchLen===1&&code>=97&&code<=122;let scoreFn=options?.scoreFn;let deferMaterialization=indexed&&!scoreFn&&(limit!==INF||threshold>-INF);let rows=indexed?snapshot._candidateRows:null;let rowsLength=indexed?snapshot._candidateLength:objects.length;let matchedRows=indexed?snapshot._rows:null;let matchedCount=0;let resultCount=0;let limited=0;outer:for(let n=0;n<rowsLength;n++){let i=rows===null?n:rows[n];let row=i*keysLength;if(indexed){if((searchBitflags&snapshot._bitflags[i])!==searchBitflags)continue}else{let obj=objects[i];let keysBitflags=0;for(let k=0;k<keysLength;k++){let target=getters[k]===null?obj[keys[k]]:getters[k](obj);if(!target)target=noTarget;else if(!isPrepared(target))target=getPrepared(target);keyTargets[k]=target;keysBitflags|=target._bitflags}if((searchBitflags&keysBitflags)!==searchBitflags)continue}if(hasSpace)for(let s=0;s<spaceCount;s++){spaceScores[s]=winnerScores[s]=-INF;winnerKeys[s]=-1}for(let k=0;k<keysLength;k++){let target=indexed?targets[row+k]:keyTargets[k];if(target===noTarget){keyResults[k]=noTarget;continue}if(hasSpace&&indexed){let possible=false;for(let s=0;s<spaceCount;s++){let partBitflags=query.parts[s].bitflags;if((partBitflags&target._bitflags)===partBitflags){possible=true;break}}if(!possible){keyResults[k]=noTarget;continue}}else if(!hasSpace&&(searchBitflags&target._bitflags)!==searchBitflags){keyResults[k]=noTarget;continue}let match;if(indexed){let valueRow=row+k;let targetShort=short&&target.target.length<65535;if(singleChar&&targetShort)match=algorithm1(query,target,snapshot._first,valueRow);else if(twoChar&&targetShort){let start=snapshot._offsets[valueRow];let end=snapshot._offsets[valueRow+1];match=algorithm2(query,target,snapshot._beginnings,start,end)}else if(twoChar)match=algorithm2(query,target);else if(targetShort){let start=snapshot._offsets[valueRow];let end=snapshot._offsets[valueRow+1];match=algorithm(query,target,false,false,false,true,snapshot._beginnings,start,end)}else match=algorithm(query,target,false,hasSpace)}else match=twoChar?algorithm2(query,target):algorithm(query,target,false,hasSpace);if(match===null){keyResults[k]=noTarget;continue}keyResults[k]=deferMaterialization?match:materialize(match);if(hasSpace){mergePartScores(spaceCount);for(let s=0;s<spaceCount;s++){let partScore=partials[s];if(partScore<=winnerScores[s])continue;winnerScores[s]=partScore;winnerKeys[s]=k;let source=partIndexes[s];let winner=winnerIndexes[s]||=[];winner.length=source.length;for(let j=0;j<source.length;j++)winner[j]=source[j]}}}if(hasSpace){for(let s=0;s<spaceCount;s++)if(winnerKeys[s]!==-1)appendIndexes(keyResults[winnerKeys[s]]._indexes,winnerIndexes[s])}let resultScore;if(hasSpace){resultScore=0;for(let s=0;s<spaceCount;s++){let partScore=spaceScores[s];if(partScore===-INF)continue outer;resultScore+=partScore}}else{resultScore=mergeScores(keyResults,keysLength);if(resultScore===-INF)continue}if(indexed)matchedRows[matchedCount++]=i;let result=deferMaterialization?null:captureKeysResult(keyResults,keysLength,objects[i],resultScore,hasSpace);if(scoreFn){resultScore=scoreFn(result);if(!resultScore)continue;result._score=resultScore=denormalizeScore(resultScore)}if(resultScore<threshold)continue;let room=resultCount<limit;if(room)resultCount++;else{limited++;if(resultScore<=heap.peek()._score)continue}if(result===null)result=captureKeysResult(keyResults,keysLength,objects[i],resultScore,hasSpace);room?heap.add(result):heap.replaceTop(result)}if(indexed)snapshot._matchedRowsLen=matchedCount;return finishResults(resultCount,limited,deferMaterialization&&materializeKeys)}function allSnapshot(snapshot,options){let results=[];let targets=snapshot._targets;let objects=snapshot._objects;let keysLength=snapshot._keysLength;let total=keysLength===void 0?targets.length:objects.length;results.total=total;let limit=getLimit(options);for(let i=0,length=Math.min(total,limit);i<length;i++){if(keysLength===void 0){results.push(newResult(targets[i].target,-INF,objects?.[i]));continue}let row=i*keysLength;for(let k=0;k<keysLength;k++){let target=targets[row+k];keyResults[k]=target===noTarget?noTarget:newResult(target.target,-INF)}results.push(captureKeysResult(keyResults,keysLength,objects[i],-INF))}return results}function all(targets,options){let results=[];results.total=targets.length;let limit=getLimit(options);let key=options?.key;let keys=!key&&options?.keys;if(keys){let getters=keys.map(makeGetter);for(let obj of targets){for(let k=keys.length-1;k>=0;k--){let target=getters[k]===null?obj[keys[k]]:getters[k](obj);if(!target)keyResults[k]=noTarget;else{if(!isPrepared(target))target=getPrepared(target);target._score=-INF;target._indexes.len=0;keyResults[k]=target}}results.push(captureKeysResult(keyResults,keys.length,obj,-INF));if(results.length>=limit)break}return results}let getter=key&&makeGetter(key);for(let obj of targets){let target=key?getter===null?obj[key]:getter(obj):obj;if(target==null)continue;if(!isPrepared(target))target=getPrepared(target);if(key)target=newResult(target.target,-INF,obj);else{target._score=-INF;target._indexes.len=0}results.push(target);if(results.length>=limit)break}return results}function finishResults(length,limited,transform){if(!length)return noResults;let results=new Array(length);for(let i=length-1;i>=0;i--){let result=heap.poll();if(transform)result=transform(result);if(result instanceof KeysResult&&!result._partWinners)markBestKeyScore(result);results[i]=result}results.total=length+limited;return results}function materializeKeys(result){for(let k=0;k<result.length;k++)if(result[k]!==noTarget)result[k]=materialize(result[k]);return result}function algorithm1(search,target,firstTable,row){let matchI=target._targetLower.indexOf(search._lower);if(matchI===-1)return null;let beginning=firstTable[row*26+search.lowerCodes[0]-97];let strict=beginning!==0;if(strict)matchI=beginning-1;let score=matchI===0?0:-matchI*matchI*.2;if(!strict)score*=1e3;else if(target._beginningsLen>24)score*=(target._beginningsLen-24)*10;target._score=score-target._targetLowerCodes.length+1;target._indexes[0]=matchI;target._indexes.len=1;return target}function algorithm2(search,target,beginnings=null,start=0,end=0,cutoff=-INF){let targetCodes=target._targetLowerCodes;let targetLen=targetCodes.length;let firstCode=search.lowerCodes[0];let secondCode=search.lowerCodes[1];let first=0;while(targetCodes[first]!==firstCode)if(++first>=targetLen)return null;let second=first+1;while(targetCodes[second]!==secondCode)if(++second>=targetLen)return null;if(cutoff!==-INF&&scoreCeiling(2,targetLen)<=cutoff)return prunedMatch;if(beginnings===null){beginnings=target._beginnings;if(beginnings===null)target._beginnings=beginnings=makeBeginnings(target);end=beginnings.length}let substringI=target._targetLower.indexOf(search._lower,first);let substring=substringI!==-1;let low=lowerBound(beginnings,start,end,substringI);let substringStart=substring&&low<end&&beginnings[low]===substringI;let strict=substringStart&&substringI===first;if(!strict){let firstBeginning=start;while(firstBeginning<end&&beginnings[firstBeginning]<first)firstBeginning++;for(let backtracks=0;firstBeginning<end;){let strictFirst=beginnings[firstBeginning];if(targetCodes[strictFirst]!==firstCode){firstBeginning++;continue}let consecutive=strictFirst+1;if(targetCodes[consecutive]===secondCode){first=strictFirst;second=consecutive;strict=true;break}let secondBeginning=firstBeginning+1;while(secondBeginning<end&&beginnings[secondBeginning]<=consecutive)secondBeginning++;while(secondBeginning<end&&targetCodes[beginnings[secondBeginning]]!==secondCode)secondBeginning++;if(secondBeginning<end){first=strictFirst;second=beginnings[secondBeginning];strict=true;break}if(++backtracks>200)break;firstBeginning++}}if(substring&&!substringStart){while(low<end&&beginnings[low]<=substringI)low++;for(;low<end;low++){let index=beginnings[low];if(targetCodes[index]===firstCode&&targetCodes[index+1]===secondCode){substringI=index;substringStart=true;break}}}if(substring&&(!strict||substringStart)){first=substringI;second=substringI+1}let resultScore=second-first===1?0:first-second*2-11;if(first)resultScore-=first*first*.2;if(!strict)resultScore*=1e3;else if(end-start>24)resultScore*=(end-start-24)*10;let lengthPenalty=(targetLen-2)/2;resultScore-=lengthPenalty;if(substring)resultScore/=5;if(substringStart)resultScore/=5;resultScore-=lengthPenalty;target._score=substring&&second===first+1&&(second+1===targetLen||isBeginning(beginnings,start,end,second+1))?resultScore+Math.min(4,-resultScore/2):resultScore;target._indexes[0]=first;target._indexes[1]=second;target._indexes.len=2;return target}function algorithm(search,target,spaces=false,partial=false,changed=false,singleMatch=true,beginnings=null,start=0,end=0,cutoff=-INF){if(!spaces&&search.hasSpace)return algorithmSpaces(search,target,partial);let searchCodes=search.lowerCodes;let targetCodes=target._targetLowerCodes;let searchLen=searchCodes.length;let targetLen=targetCodes.length;let searchCode=searchCodes[0];let searchI=0;let targetI=0;for(;;){if(searchCode===targetCodes[targetI]){simpleMatch[searchI]=targetI;if(++searchI===searchLen)break;searchCode=searchCodes[searchI]}if(++targetI>=targetLen)return null}if(cutoff!==-INF&&searchLen>1&&scoreCeiling(searchLen,targetLen)<=cutoff)return prunedMatch;if(searchLen===1&&!changed&&singleMatch){let matchI;let strict;if(target._singleMatchCode===searchCode){matchI=target._singleMatchIndex;strict=target._singleMatchStrict}else if(target._nextBeginningIndexes!==null){let next=target._nextBeginningIndexes;targetI=simpleMatch[0]===0?0:next[simpleMatch[0]-1];while(targetI<targetLen&&searchCode!==targetCodes[targetI])targetI=next[targetI];strict=targetI<targetLen;matchI=strict?targetI:simpleMatch[0]}else{prepareSingleMatch(target,searchCode,simpleMatch[0]);matchI=target._singleMatchIndex;strict=target._singleMatchStrict}let resultScore=matchI===0?0:-matchI*matchI*.2;if(!strict)resultScore*=1e3;else if(target._beginningsLen>24)resultScore*=(target._beginningsLen-24)*10;target._score=resultScore-(targetLen-1);target._indexes[0]=matchI;target._indexes.len=1;return target}searchI=0;let strict=false;let strictLen=0;let next=target._nextBeginningIndexes;if(beginnings===null&&next===null)next=target._nextBeginningIndexes=makeNextBeginnings(target);let beginningLen=beginnings===null?changed?0:target._beginningsLen:end-start;if(!beginningLen){beginningLen=1;for(let i=next[0];i<targetLen;i=next[i])beginningLen++;if(!changed)target._beginningsLen=beginningLen}let substringI=searchLen<=1?-1:target._targetLower.indexOf(search._lower,simpleMatch[0]);let isSubstring=substringI!==-1;let substringStart=isSubstring&&(substringI===0||(beginnings?isBeginning(beginnings,start,end,substringI):next[substringI-1]===substringI));if(substringStart&&substringI===simpleMatch[0])strict=true;else{targetI=simpleMatch[0]===0?0:beginnings?nextBeginning(beginnings,start,end,simpleMatch[0]-1,targetLen):next[simpleMatch[0]-1];let backtracks=0;if(targetI!==targetLen)for(;;)if(targetI>=targetLen){if(searchI<=0||++backtracks>200)break;searchI--;let previous=strictMatch[--strictLen];targetI=beginnings?nextBeginning(beginnings,start,end,previous,targetLen):next[previous]}else if(searchCodes[searchI]===targetCodes[targetI]){strictMatch[strictLen++]=targetI;if(++searchI===searchLen){strict=true;break}targetI++}else targetI=beginnings?nextBeginning(beginnings,start,end,targetI,targetLen):next[targetI]}if(isSubstring&&!substringStart)if(beginnings)for(let b=start;b<end;b++){let i=beginnings[b];if(i<=substringI)continue;let s=0;for(;s<searchLen&&searchCodes[s]===targetCodes[i+s];s++);if(s===searchLen){substringI=i;substringStart=true;break}}else for(let i=0;i<next.length;i=next[i]){if(i<=substringI)continue;let s=0;for(;s<searchLen&&searchCodes[s]===targetCodes[i+s];s++);if(s===searchLen){substringI=i;substringStart=true;break}}let matches;if(!strict){if(isSubstring)for(let i=0;i<searchLen;i++)simpleMatch[i]=substringI+i;matches=simpleMatch}else if(substringStart){for(let i=0;i<searchLen;i++)simpleMatch[i]=substringI+i;matches=simpleMatch}else matches=strictMatch;let matchEnd=matches[searchLen-1]+1;let substringEnd=isSubstring&&matchEnd-matches[0]===searchLen&&(matchEnd===targetLen||(beginnings?isBeginning(beginnings,start,end,matchEnd):next[matchEnd-1]===matchEnd));target._score=calculateScore(matches,searchLen,targetLen,strict,beginningLen,isSubstring,substringStart,substringEnd);for(let i=0;i<searchLen;i++)target._indexes[i]=matches[i];target._indexes.len=searchLen;return target}function mergePartScores(length){for(let i=0;i<length;i++){let partial=partials[i];let best=spaceScores[i];if(partial>-1e3&&best>-INF)best=Math.max(best,(best+partial)/4);spaceScores[i]=Math.max(best,partial)}}function appendIndexes(indexes,additions){let length=indexes.len;outer:for(let i=0;i<additions.length;i++){let index=additions[i];for(let j=0;j<length;j++)if(indexes[j]===index)continue outer;indexes[length++]=index}indexes.len=length}function mergeScores(results,length){let total=-INF;for(let i=0;i<length;i++){let score=results[i]._score;if(score>-1e3&&total>-INF)total=Math.max(total,(total+score)/4);if(score>total)total=score}return total}function calculateScore(matches,searchLen,targetLen,strict,beginningLen,substring,substringStart,substringEnd){let score=0;let groups=0;for(let i=1;i<searchLen;i++)if(matches[i]-matches[i-1]!==1){score-=matches[i];groups++}let unmatchedDistance=matches[searchLen-1]-matches[0]-(searchLen-1);score-=(12+unmatchedDistance)*groups;if(matches[0]!==0)score-=matches[0]*matches[0]*.2;if(!strict)score*=1e3;else if(beginningLen>24)score*=(beginningLen-24)*10;let lengthPenalty=(targetLen-searchLen)/2;score-=lengthPenalty;let substringBonus=1+searchLen*searchLen;if(substring)score/=substringBonus;if(substringStart)score/=substringBonus;score-=lengthPenalty;return substringEnd?score+Math.min(4,-score/2):score}function algorithmSpaces(search,target,partial){let seenLen=0;let generation=++seenGeneration;let score=0;let result=null;let previousFirst=0;let searches=search.parts;let changesLen=0;let matched=false;for(let i=0;i<searches.length;i++){partials[i]=-INF;if(partial)(partIndexes[i]||=[]).length=0;result=algorithm(searches[i],target,false,false,changesLen!==0,false);if(result===null){if(partial)continue;resetBeginnings(target,changesLen);return null}matched=true;if(i<searches.length-1){let indexes=result._indexes;let consecutive=true;for(let j=0;j<indexes.len-1;j++)if(indexes[j+1]-indexes[j]!==1){consecutive=false;break}if(consecutive){let beginning=indexes[indexes.len-1]+1;let previous=target._nextBeginningIndexes[beginning-1];for(let j=beginning-1;j>=0&&target._nextBeginningIndexes[j]===previous;j--){target._nextBeginningIndexes[j]=beginning;changes[changesLen*2]=j;changes[changesLen*2+1]=previous;changesLen++}}}if(partial){let indexes=partIndexes[i];indexes.length=result._indexes.len;for(let j=0;j<indexes.length;j++)indexes[j]=result._indexes[j]}let partScore=result._score/searches.length;score+=partScore;partials[i]=partScore;if(result._indexes[0]<previousFirst)score-=(previousFirst-result._indexes[0])*2;previousFirst=result._indexes[0];if(!partial)for(let j=0;j<result._indexes.len;j++){let index=result._indexes[j];if(seenAt[index]===generation)continue;seenAt[index]=generation;seen[seenLen++]=index}}if(partial&&!matched)return null;resetBeginnings(target,changesLen);if(target._bitflags&SPACE_BIT){let spacedResult=algorithm(search,target,true);if(spacedResult!==null&&spacedResult._score>score){if(partial){let searchFrom=0;for(let i=0;i<searches.length;i++){partials[i]=spacedResult._score/searches.length;let part=searches[i]._lower;let searchI=search._lower.indexOf(part,searchFrom);let indexes=partIndexes[i];indexes.length=part.length;for(let j=0;j<part.length;j++)indexes[j]=spacedResult._indexes[searchI+j];searchFrom=searchI+part.length}if(spacedResult._score<GOOD_PART_SCORE)spacedResult._indexes.len=0}return spacedResult}}if(partial){result=target;let targetLower=target._targetLower;for(let i=1;i<searches.length;i++){let previous=partIndexes[i-1];if(!previous.length||!partIndexes[i].length)continue;let previousEnd=previous[previous.length-1]+1;let at=previousEnd;let code;while((code=targetLower.charCodeAt(at))===32||code>=9&&code<=13)at++;let part=searches[i]._lower;if(!targetLower.startsWith(part,at))continue;for(let j=previousEnd;j<at;j++)previous.push(j);let indexes=partIndexes[i];indexes.length=part.length;for(let j=0;j<part.length;j++)indexes[j]=at+j}result._indexes.len=0;for(let i=0;i<searches.length;i++)if(partials[i]*searches.length>=GOOD_PART_SCORE)appendIndexes(result._indexes,partIndexes[i])}else{for(let i=0;i<seenLen;i++)result._indexes[i]=seen[i];result._indexes.len=seenLen}result._score=score;return result}function resetBeginnings(target,changesLen){for(let i=changesLen-1;i>=0;i--)target._nextBeginningIndexes[changes[i*2]]=changes[i*2+1]}var SnapshotTargets=class{constructor(targets,options){this._mode=options?.keys?2:options?.key?1:0;this._keys=this._mode===2?options.keys.slice():[options?.key];this._input=targets.slice();this._index=0;this._done=false;this._error=null;this._scheduled=null;if(targets.length===0)this._finish();else this._schedule()}_schedule(){if(this._scheduled!==null)return;this._scheduled=scheduleTask(deadline=>{this._scheduled=null;this._run(deadline)})}_cancel(){if(this._scheduled!==null)this._scheduled();this._scheduled=null}_initialize(){if(this._targets)return;let keysLength=this._mode===2?this._keys.length:1;let valueCount=this._input.length*keysLength;let rowCount=this._input.length;this._targets=new Array(valueCount);this._first=new Uint16Array(valueCount*26);this._offsets=new Uint32Array(valueCount+1);this._buildingBeginnings=[];this._rowCount=rowCount;this._rowWords=rowCount+31>>5;this._rowBits=new Uint32Array(this._rowWords*32);this._rows=new Uint32Array(rowCount);this._lastRowsLen=0;this._matchedRowsLen=0;this._lastQuery=null;this._candidateRows=null;this._candidateLength=rowCount;this._history=[];if(this._mode){this._objects=this._input;this._getters=this._keys.map(makeGetter)}if(this._mode===2){this._keysLength=keysLength;this._bitflags=new Int32Array(rowCount)}}_run(deadline){if(this._done||this._error)return;let end=Date.now()+4;let hasTime=()=>deadline&&!deadline.didTimeout?deadline.timeRemaining()>1:Date.now()<end;try{this._initialize();do this._prepareOne();while(this._index<this._input.length&&hasTime());if(this._index===this._input.length)this._complete();else this._schedule()}catch(error){this._error=error;this._done=true}}_indexRow(row,bitflags){let flags=bitflags>>>0;let word=row>>5;let mask=1<<(row&31);let words=this._rowWords;let bits=this._rowBits;while(flags){let lowest=flags&-flags;let bit=31-Math.clz32(lowest);bits[bit*words+word]|=mask;flags=(flags&flags-1)>>>0}}_prepareOne(){let i=this._index++;let mode=this._mode;let obj=this._input[i];let keysLength=mode===2?this._keysLength:1;let bitflags=0;for(let k=0;k<keysLength;k++){let value=mode===0?obj:this._getters[k]===null?obj[this._keys[k]]:this._getters[k](obj);let row=mode===2?i*keysLength+k:i;let prepared=this._targets[row]=value?prepTarget(value):noTarget;if(prepared!==noTarget)indexBeginnings(prepared,this._first,row,this._buildingBeginnings);this._offsets[row+1]=this._buildingBeginnings.length;bitflags|=prepared._bitflags}if(mode===2)this._bitflags[i]=bitflags;this._indexRow(i,bitflags)}_complete(){this._beginnings=Uint16Array.from(this._buildingBeginnings);this._buildingBeginnings=this._input=this._getters=this._keys=null;this._done=true}_bitOffsets(bitflags){let offsetsLen=0;let words=this._rowWords;for(let bit=0;bit<32;bit++)if(bitflags&1<<bit)candidateBitOffsets[offsetsLen++]=bit*words;return offsetsLen}_matchRows(bitflags,fill=false,stop=INF){let offsetsLen=this._bitOffsets(bitflags);if(!offsetsLen){if(fill){this._candidateRows=null;this._candidateLength=this._rowCount}return this._rowCount}let bits=this._rowBits;let words=this._rowWords;let rowsLen=0;for(let word=0;word<words;word++){let matches=bits[candidateBitOffsets[0]+word];for(let i=1;i<offsetsLen&&matches;i++)matches&=bits[candidateBitOffsets[i]+word];if(!fill){rowsLen+=bitCount(matches);if(rowsLen>=stop)return rowsLen;continue}while(matches){let lowest=matches&-matches;this._rows[rowsLen++]=(word<<5)+31-Math.clz32(lowest);matches=(matches&matches-1)>>>0}}if(fill){this._candidateRows=this._rows;this._candidateLength=rowsLen}return rowsLen}_beginSearch(query){this._matchedRowsLen=0;let previousQuery=this._lastQuery;let previousLength=this._lastRowsLen;this._lastQuery=null;let bitflags=query.bitflags>>>0;if(previousQuery!==null&&query._lower.startsWith(previousQuery)){if(previousLength<=this._matchRows(bitflags,false,previousLength)){this._candidateRows=this._rows;this._candidateLength=previousLength;return}}this._matchRows(bitflags,true)}_endSearch(query){this._lastRowsLen=this._matchedRowsLen;this._matchedRowsLen=0;this._lastQuery=query._lower||null;this._candidateRows=null;this._candidateLength=0}_backtrack(query,options){let history=this._history;if(history.length<2||options?.scoreFn||options?.threshold!==void 0)return null;let limit=getLimit(options);if(limit===INF)return null;let current=history[history.length-1];let value=query._lower;if(current.query===value&&current.limit===limit&&current.results)return copyResults(current.results);if(value.length>=current.query.length||!current.query.startsWith(value))return null;let i=history.length-2;while(i>=0&&history[i].query.length>value.length)i--;let entry=history[i];if(!entry||entry.query!==value||entry.limit!==limit)return null;history.length=i+1;if(!entry.results)return null;this._resetSearch();return copyResults(entry.results)}_remember(query,results,options){let history=this._history;let limit=getLimit(options);if(options?.scoreFn||options?.threshold!==void 0||limit===INF||results.length>256){history.length=0;return}let value=query._lower;let last=history[history.length-1];if(last&&!value.startsWith(last.query))history.length=0;else if(last?.query===value&&last.limit===limit)history.pop();history.push({query:value,limit,results:value.length<=32?copyResults(results):null})}_resetSearch(){this._lastQuery=null;this._lastRowsLen=this._matchedRowsLen=this._candidateLength=0;this._candidateRows=null}_finish(){if(this._error)throw this._error;if(this._done)return;this._cancel();try{this._initialize();while(this._index<this._input.length)this._prepareOne();this._complete()}catch(error){this._error=error;this._done=true;throw error}}};function copyResult(result){if(result===noTarget)return noTarget;if(result instanceof KeysResult){let copy=result.map(copyResult);copy.obj=result.obj;copy._score=result._score;if(result._partWinners)copy._partWinners=true;return copy}let copy=materialize(result,result.obj);if(result._bestKeyScore!==void 0)copy._bestKeyScore=result._bestKeyScore;let indexes=result._indexes;copy._indexes=indexes.slice(0,indexes.len??indexes.length);copy._indexes.len=copy._indexes.length;return copy}function copyResults(results){let copies=results.map(copyResult);copies.total=results.total;return copies}function prepTarget(target){if(isPrepared(target))target=target.target;else if(typeof target===`number`)target=``+target;else if(typeof target!==`string`)target=``;let info=lowerInfo(target);return newResult(target,-INF,null,info._lower,info.lowerCodes,info.bitflags)}function prepQuery(search){if(typeof search===`number`)search=``+search;else if(typeof search!==`string`)search=``;search=remapChars(search).trim();let info=lowerInfoRemapped(search);info.bitflags&=~SPACE_BIT;info.parts=info.hasSpace?[...new Set(info._lower.split(/\s+/))].map(prepQuery):[];return info}function getPrepared(target){if(target.length>999)return prepTarget(target);let prepared=targetCache.get(target);if(prepared===void 0)targetCache.set(target,prepared=prepTarget(target));return prepared}function getQuery(search){if(search.length>999)return prepQuery(search);let prepared=searchCache.get(search);if(prepared===void 0){if(searchCache.size>=512)searchCache.clear();searchCache.set(search,prepared=prepQuery(search))}return prepared}function scanBeginnings(prepared,visit){let target=remapChars(prepared.target);let wasUpper=false;let wasAlnum=false;let count=0;for(let i=0;i<target.length;i++){let code=target.charCodeAt(i);let upper=code>=65&&code<=90;let alnum=upper||code>=97&&code<=122||code>=48&&code<=57;let beginning=upper&&!wasUpper||!wasAlnum||!alnum;wasUpper=upper;wasAlnum=alnum;if(beginning){count++;visit(i)}}prepared._beginningsLen=count}function indexBeginnings(prepared,firstTable,row,packed){if(prepared.target.length>=65535)return;let target=remapChars(prepared.target);let lowerCodes=prepared._targetLowerCodes;let offset=row*26;let wasUpper=false;let wasAlnum=false;let count=0;for(let i=0;i<target.length;i++){let code=target.charCodeAt(i);let upper=code>=65&&code<=90;let alnum=upper||code>=97&&code<=122||code>=48&&code<=57;let beginning=upper&&!wasUpper||!wasAlnum||!alnum;wasUpper=upper;wasAlnum=alnum;if(!beginning)continue;count++;packed.push(i);code=lowerCodes[i];if(code>=97&&code<=122){let slot=offset+code-97;if(firstTable[slot]===0)firstTable[slot]=i+1}}prepared._beginningsLen=count}function prepareSingleMatch(prepared,searchCode,fallbackIndex){let matchI=fallbackIndex;let strict=false;scanBeginnings(prepared,i=>{if(!strict&&searchCode===prepared._targetLowerCodes[i]){matchI=i;strict=true}});prepared._singleMatchCode=searchCode;prepared._singleMatchIndex=matchI;prepared._singleMatchStrict=strict}function makeBeginnings(prepared){let beginnings=[];scanBeginnings(prepared,i=>beginnings.push(i));return beginnings}function makeNextBeginnings(prepared){let next=[];let fill=0;scanBeginnings(prepared,i=>{for(;fill<i;fill++)next[fill]=i});for(;fill<prepared.target.length;fill++)next[fill]=prepared.target.length;return next}function remapCharacter(char){let remapped=remappings[char];if(remapped!==void 0)return remapped;if(char.charCodeAt(0)<128)return char;remapped=char.normalize(`NFKD`).replace(/[\u0300-\u036f]/g,``);return remapped.length===1?remapped:char}function remapChars(value){if(customAsciiRemappings)return value.replace(/[\s\S]/g,remapCharacter);return/[^\x00-\x7F]|[\\"`]/.test(value)?value.replace(/[^\x00-\x7F]|[\\"`]/g,remapCharacter):value}function lowerInfo(value){return lowerInfoRemapped(remapChars(value))}function lowerInfoRemapped(value){let lower=value.toLowerCase();let lowerCodes=[];let bitflags=0;let hasSpace=false;for(let i=0;i<lower.length;i++){let code=lowerCodes[i]=lower.charCodeAt(i);if(code===32){hasSpace=true;bitflags|=SPACE_BIT;continue}let bit=code>=97&&code<=122?code-97:code>=48&&code<=57?26:code<=127?30:31;bitflags|=1<<bit}return{lowerCodes,bitflags,hasSpace,_lower:lower}}var Result=class{get["indexes"](){return this._indexes.slice(0,this._indexes.len).sort((a,b)=>a-b)}set["indexes"](value){this._indexes=value}["highlight"](open,close,threshold){return highlight(this,open,close,threshold)}get["score"](){return normalizeScore(this._score)}};var KeysResult=class extends Array{get["score"](){return normalizeScore(this._score)}};function newResult(target,score=-INF,obj=null,lower=``,lowerCodes=null,bitflags=0){let result=new Result;result.target=target;result.obj=obj;result._score=score;result._indexes=[];result._targetLower=lower;result._targetLowerCodes=lowerCodes;result._nextBeginningIndexes=null;result._beginnings=null;result._beginningsLen=0;result._singleMatchCode=result._singleMatchIndex=-1;result._singleMatchStrict=false;result._bitflags=bitflags;return result}function materialize(prepared,obj=null){let result=new Result;result.target=prepared.target;result.obj=obj;result._score=prepared._score;result._indexes=prepared._indexes;return result}function markBestKeyScore(result){let best=-INF;for(let i=0;i<result.length;i++)if(result[i]!==noTarget&&result[i]._score>best)best=result[i]._score;for(let i=0;i<result.length;i++)if(result[i]!==noTarget)result[i]._bestKeyScore=best;return result}function captureKeysResult(matches,keysLength,obj,score,partWinners=false){let result=new KeysResult(keysLength);for(let k=0;k<keysLength;k++)result[k]=matches[k];result.obj=obj;result._score=score;if(partWinners)result._partWinners=true;return result}let normalizeScore=value=>value===-INF?0:value>1?value:Math.E**(((-value+1)**.04307-1)*-2);let denormalizeScore=value=>value===0?-INF:value>1?value:1-Math.pow(Math.log(value)/-2+1,1/.04307);let GOOD_PART_SCORE=denormalizeScore(.5);let isPrepared=value=>typeof value===`object`&&typeof value?._bitflags===`number`;function makeGetter(key){if(typeof key===`function`)return key;let path=Array.isArray(key)?key:typeof key===`string`&&key.includes(`.`)?key.split(`.`):null;if(path===null)return null;return obj=>{if(path!==key){let direct=obj[key];if(direct!==void 0)return direct}for(let i=0;obj&&i<path.length;i++)obj=obj[path[i]];return obj}}function scoreCeiling(searchLen,targetLen){let lengthPenalty=(targetLen-searchLen)/2;let bonus=1+searchLen*searchLen;let score=-lengthPenalty-lengthPenalty/(bonus*bonus);return score+Math.min(4,-score/2)}function bitCount(value){value-=value>>>1&1431655765;value=(value&858993459)+(value>>>2&858993459);return(value+(value>>>4)&252645135)*16843009>>>24}function lowerBound(values,start,end,value){while(start<end){let middle=start+end>>1;if(values[middle]<value)start=middle+1;else end=middle}return start}function nextBeginning(indexes,start,end,index,targetLen){let next=lowerBound(indexes,start,end,index+1);return next<end?indexes[next]:targetLen}function isBeginning(indexes,start,end,index){let found=lowerBound(indexes,start,end,index);return found<end&&indexes[found]===index}function getLimit(options){return(options?.limit??10)||INF}function scheduleTask(run){let id;if(typeof requestIdleCallback===`function`){id=requestIdleCallback(run,{timeout:100});return()=>typeof cancelIdleCallback===`function`&&cancelIdleCallback(id)}if(typeof setImmediate===`function`){id=setImmediate(run);return()=>typeof clearImmediate===`function`&&clearImmediate(id)}id=setTimeout(run);return()=>clearTimeout(id)}function createHeap(){let items=[];let length=0;function down(){let index=0;let item=items[0];for(let child=1;child<length;child=1+index*2){let right=child+1;index=right<length&&items[right]._score<items[child]._score?right:child;items[index-1>>1]=items[index]}for(let parent=index-1>>1;index>0&&item._score<items[parent]._score;parent=(index=parent)-1>>1)items[index]=items[parent];items[index]=item}return{add(item){let index=length++;for(let parent=index-1>>1;index>0&&item._score<items[parent]._score;parent=(index=parent)-1>>1)items[index]=items[parent];items[index]=item},poll(){if(!length)return;let root=items[0];let last=items[--length];items[length]=void 0;if(length){items[0]=last;down()}return root},peek(){return length?items[0]:void 0},replaceTop(item){items[0]=item;down()},clear(){items.length=length=0}}}let INF=Infinity;let SPACE_BIT=1<<27;let noResults=[];noResults.total=0;let targetCache=new Map,searchCache=new Map;let simpleMatch=[],strictMatch=[];let seen=[],seenAt=[];let changes=[],partials=[],spaceScores=[];let partIndexes=[],winnerIndexes=[],winnerScores=[],winnerKeys=[];let keyTargets=[],keyResults=[];let candidateBitOffsets=[];let seenGeneration=0;let remappings={};let remapFrom='\\"`‘’‚‛“”„‟«»‹›‐–—−⁄∕…øØłŁđĐðÐıħĦŧŦ';let remapTo=`/''''''''''''''----//.oOlLdDdDihHtT`;for(let i=0;i<35;i++)remappings[remapFrom[i]]=remapTo[i];let customAsciiRemappings=false;let heap=createHeap();let noTarget=prepTarget(``);let prunedMatch={};var fuzzysort_default={single,go,highlight,score,remap,prepare,snapshot,cleanup};const FUZZY_PREFIX=4;const FUZZY_SUBSTRING=3;const FUZZY_SUBSEQUENCE=2;const SUBSTRING=1;const WORD_CHAR=/[\p{L}\p{N}]/u;const UPPER=/\p{Lu}/u;const LOWER=/\p{Ll}/u;const UNSPACED=/[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u;function codePointAt(text,index){return String.fromCodePoint(text.codePointAt(index))}function codePointBefore(text,index){const low=text.charCodeAt(index-1);return codePointAt(text,low>=56320&&low<=57343&&index>=2?index-2:index-1)}function wordStart(text,index){if(index===0)return true;const char=codePointAt(text,index);const previous=codePointBefore(text,index);return!WORD_CHAR.test(previous)||UNSPACED.test(char)||UPPER.test(char)&&LOWER.test(previous)}const PRINTABLE_ASCII=/^[\x20-\x7e]*$/;const DIACRITIC=/[\u0300-\u036f]/gu;const STROKED={"ø":`o`,"Ø":`O`,"ł":`l`,"Ł":`L`,"đ":`d`,"Đ":`D`,"ð":`d`,"Ð":`D`,"ı":`i`,"ħ":`h`,"Ħ":`H`,"ŧ":`t`,"Ŧ":`T`};const STROKED_CHAR=/[øØłŁđĐðÐıħĦŧŦ]/gu;function strip(value){if(PRINTABLE_ASCII.test(value))return value;return value.normalize(`NFKD`).replace(DIACRITIC,``).normalize(`NFKC`).replace(STROKED_CHAR,char=>STROKED[char])}function fold(value){return strip(value).toLowerCase()}function prepareKeys(keys,reuse,into){return{fuzzy:(keys.fuzzy??[]).flatMap(value=>{if(value===void 0||value===``)return[];let name=into.fuzzy.get(value)??reuse?.fuzzy.get(value);if(name===void 0){const stripped=strip(value);name={stripped,folded:stripped.toLowerCase(),starts:void 0,tails:new Map}}into.fuzzy.set(value,name);return[name]}),substring:(keys.substring??[]).flatMap(value=>{if(value===void 0||value===``)return[];const folded=into.substring.get(value)??reuse?.substring.get(value)??fold(value);into.substring.set(value,folded);return[folded]})}}function build(items,keys,reuse){const preparations={fuzzy:new Map,substring:new Map};return{keys:items.map(item=>prepareKeys(keys(item),reuse,preparations)),preparations}}function inOrder(term,text){let at=0;for(const char of term){at=text.indexOf(char,at);if(at===-1)return false;at+=char.length}return true}function fuzzyNameScore(term,name){if(!inOrder(term.folded,name.folded))return void 0;if(name.starts===void 0){const starts=[];let index=0;for(const char of name.stripped){if(wordStart(name.stripped,index))starts.push(index);index+=char.length}name.starts=starts}const first=codePointAt(term.stripped,0).toLowerCase();let best;for(const start of name.starts){if(codePointAt(name.stripped,start).toLowerCase()!==first)continue;let tail=name.tails.get(start);if(tail===void 0){tail=fuzzysort_default.prepare(name.stripped.slice(start));name.tails.set(start,tail)}const result=fuzzysort_default.single(term.stripped,tail);if(result!==null&&wordStart(name.stripped,start+result.indexes[0]))best=best===void 0?result.score:Math.max(best,result.score)}return best}function termScore(term,keys){let best;const take=score=>{best=best===void 0?score:Math.max(best,score)};for(const name of keys.fuzzy){const at=name.folded.indexOf(term.folded);if(at===0)take(FUZZY_PREFIX);else if(at>0)take(FUZZY_SUBSTRING);else{const score=fuzzyNameScore(term,name);if(score!==void 0)take(FUZZY_SUBSEQUENCE+Math.min(score,.99))}}for(const text of keys.substring)if(text.includes(term.folded))take(SUBSTRING);return best}var TextSearchIndex=class TextSearchIndex{#items;#keys;#preparations;constructor(items,keys){const built=build(items,keys,void 0);this.#items=items;this.#keys=built.keys;this.#preparations=built.preparations}update(items,keys){const next=new TextSearchIndex([],keys);const built=build(items,keys,this.#preparations);next.#items=items;next.#keys=built.keys;next.#preparations=built.preparations;return next}search(query){const terms=query.trim().split(/\s+/u).map(term=>({stripped:strip(term),folded:fold(term)})).filter(term=>term.folded!==``);if(terms.length===0)return this.#items;const ranked=[];this.#keys.forEach((itemKeys,index)=>{let score=0;for(const term of terms){const hit=termScore(term,itemKeys);if(hit===void 0)return;score+=hit}ranked.push({index,score})});ranked.sort((left,right)=>right.score-left.score||left.index-right.index);return ranked.map(entry=>this.#items[entry.index])}};const SIMPLE_ESCAPES={'"':`"`,"\\":`\\`,"/":`/`,b:`\b`,f:`\f`,n:`
+`,r:`\r`,t:`	`};const CONTENT_ESCAPE=/[\\\u0000-\u001f]/u;function isWhitespace(c){return c===` `||c===`
+`||c===`\r`||c===`	`}function isHex(c){return c>=`0`&&c<=`9`||c>=`a`&&c<=`f`||c>=`A`&&c<=`F`}var PartialArguments=class PartialArguments{static EMPTY=PartialArguments.fromObject({});static fromText(text){const view=new PartialArguments;view.append(text);view.sealed=true;return view}static fromObject(value){const view=new PartialArguments;view.object=typeof value===`object`&&value!==null&&!Array.isArray(value)?value:{};view.sealed=true;return view}chunks=[];object;sealed=false;#ends=[];#size=0;#consumed=0;#mode=`root`;#escape=false;#keyStart=0;#keyEscaped=false;#key=``;#current=null;#nestedEnds=[];#nestedInString=false;#invalidAt;#invalidValue=false;#entries=new Map;#order=[];#reads=new Map;get isSealed(){return this.sealed}get invalid(){this.scan();return this.#mode===`invalid`||this.#invalidValue}append(fragment){if(this.sealed)throw new Error(`PartialArguments: cannot append to a sealed view`);if(fragment.length===0)return;this.chunks.push(fragment);this.#size+=fragment.length;this.#ends.push(this.#size)}settle(text){if(this.object!==void 0||text.length!==this.#size)return PartialArguments.fromText(text);let offset=0;for(const chunk of this.chunks){if(!text.startsWith(chunk,offset))return PartialArguments.fromText(text);offset+=chunk.length}this.chunks=text.length===0?[]:[text];this.#ends=text.length===0?[]:[text.length];this.sealed=true;return this}refresh(){if(this.#reads.size===0)return false;this.scan();let changed=false;let completions=false;for(const read of this.#reads.values()){if(read.completion){completions=true;continue}changed=this.refreshRead(read)||changed}if(completions){for(const read of this.#reads.values())if(read.completion)changed=this.refreshRead(read)||changed}if(this.sealed)this.#reads.clear();return changed}refreshRead(read){const now=read.answer();if(Object.is(now,read.last))return false;read.last=now;return true}closed(){return this.remember(`closed`,``,()=>this.closedNow())}keys(){return this.remember(`keys`,``,()=>this.keysNow(),keys=>keys.length)}has(key){return this.remember(`has`,key,()=>this.hasNow(key))}complete(key){return this.remember(`complete`,key,()=>this.completeNow(key))}stringLength(key,options){const step=Math.max(1,Math.floor(options?.step??1));const offset=options?.offset??0;return this.remember(`length:${step}:${offset}`,key,()=>this.lengthNow(key),length=>length===void 0?void 0:Math.ceil((length+offset)/step))}stringExceeds(key,maxLength){const limit=Math.max(0,Math.floor(maxLength));return this.remember(`exceeds:${limit}`,key,()=>(this.lengthNow(key,limit+1)??0)>limit)}text(key){return this.remember(`text`,key,()=>this.textNow(key))}textPrefix(key,maxLength){const limit=Math.max(1,Math.floor(maxLength));return this.remember(`prefix:${limit}`,key,()=>this.textPrefixNow(key,limit))}value(key){return this.remember(`value`,key,()=>this.valueNow(key))}remember(kind,key,read,comparison){this.scan();const result=read();if(!this.sealed){const id=`${kind}/${key}`;if(!this.#reads.has(id))this.#reads.set(id,{completion:kind===`complete`,answer:comparison===void 0?read:()=>comparison(read()),last:comparison===void 0?result:comparison(result)})}return result}closedNow(){return this.sealed||this.#mode===`closed`||this.#mode===`invalid`}keysNow(){return this.object===void 0?this.#order:Object.keys(this.object)}hasNow(key){return this.object===void 0?this.#entries.has(key):Object.hasOwn(this.object,key)}completeNow(key){if(this.object!==void 0)return Object.hasOwn(this.object,key);const entry=this.#entries.get(key);return entry!==void 0&&entry.end>=0&&(entry.kind===`string`?entry.invalidAt===void 0:!entry.invalid)}lengthNow(key,limit=Number.POSITIVE_INFINITY){if(this.object!==void 0){const field=Object.hasOwn(this.object,key)?this.object[key]:void 0;return typeof field===`string`?field.length:void 0}const entry=this.#entries.get(key);if(entry?.kind!==`string`)return void 0;if(entry.text!==void 0&&entry.text.at===entry.end)return entry.text.length;const read=entry.length??={at:entry.start,length:0,text:``};this.readString(entry,read,limit,false);return read.length}textNow(key){if(this.object!==void 0){const field=Object.hasOwn(this.object,key)?this.object[key]:void 0;return typeof field===`string`?field:void 0}const entry=this.#entries.get(key);if(entry?.kind!==`string`)return void 0;if(entry.text===void 0&&entry.end>=0&&entry.needsDecoding&&entry.invalidAt===void 0){let text;try{text=JSON.parse(`"${this.slice(entry.start,entry.end)}"`)}catch(_error){}if(text!==void 0)entry.text={at:entry.end,length:text.length,text}}const read=entry.text??={at:entry.start,length:0,text:``};this.readString(entry,read,Number.POSITIVE_INFINITY,true);return read.text}textPrefixNow(key,maxLength){if(this.object!==void 0){const field=Object.hasOwn(this.object,key)?this.object[key]:void 0;return typeof field===`string`?field.slice(0,maxLength):void 0}const entry=this.#entries.get(key);if(entry?.kind!==`string`)return void 0;const prefixes=entry.prefixes??=new Map;let read=prefixes.get(maxLength);if(read===void 0){read={at:entry.start,length:0,text:``};prefixes.set(maxLength,read)}this.readString(entry,read,maxLength,true);return read.text}valueNow(key){if(this.object!==void 0){if(!Object.hasOwn(this.object,key))return void 0;const field=this.object[key];return typeof field===`string`?void 0:field}const entry=this.#entries.get(key);if(entry?.kind!==`value`||entry.end<0||entry.invalid)return void 0;if(entry.parsed===void 0)try{entry.parsed=JSON.parse(this.slice(entry.start,entry.end))}catch(_error){entry.invalid=true;this.#invalidValue=true}return entry.parsed}chunkAt(at){let low=0;let high=this.#ends.length;while(low<high){const mid=low+high>>>1;if(this.#ends[mid]<=at)low=mid+1;else high=mid}return low}slice(start,end){if(start>=end)return``;const first=this.chunkAt(start);const last=this.chunkAt(end-1);const base=first===0?0:this.#ends[first-1];if(first===last)return this.chunks[first].slice(start-base,end-base);const parts=[this.chunks[first].slice(start-base)];for(let i=first+1;i<last;i++)parts.push(this.chunks[i]);parts.push(this.chunks[last].slice(0,end-this.#ends[last-1]));return parts.join(``)}readString(entry,read,limit,materialize){const end=Math.min(entry.end<0?this.#consumed:entry.end,entry.invalidAt??Number.POSITIVE_INFINITY,this.#invalidAt??Number.POSITIVE_INFINITY);if(!entry.needsDecoding){const length=Math.min(end-read.at,limit-read.length);if(length<=0)return;if(materialize)read.text+=this.slice(read.at,read.at+length);read.at+=length;read.length+=length;return}let chunkIndex=this.chunkAt(read.at);while(read.at<end&&read.length<limit){const base=chunkIndex===0?0:this.#ends[chunkIndex-1];const chunk=this.chunks[chunkIndex];const remaining=chunk.slice(read.at-base,Math.min(chunk.length,end-base));const boundary=remaining.search(CONTENT_ESCAPE);const length=Math.min(boundary<0?remaining.length:boundary,limit-read.length);if(length>0){if(materialize)read.text+=remaining.slice(0,length);read.at+=length;read.length+=length;if(read.at===base+chunk.length)chunkIndex++;continue}const type=remaining.length>1?remaining[1]:read.at+1<end?this.chunks[chunkIndex+1][0]:void 0;let decoded;let width=2;if(remaining[0]===`\\`&&type===void 0&&entry.end<0)return;if(remaining[0]===`\\`&&type===`u`){const hex=this.slice(read.at+2,Math.min(end,read.at+6));let valid=true;for(let i=0;i<hex.length;i++)if(!isHex(hex[i]))valid=false;if(valid){if(hex.length<4&&entry.end<0)return;if(hex.length===4)decoded=String.fromCharCode(Number.parseInt(hex,16))}width=6}else if(remaining[0]===`\\`&&type!==void 0)decoded=SIMPLE_ESCAPES[type];if(decoded===void 0){entry.invalidAt=read.at;this.#invalidValue=true;return}if(materialize)read.text+=decoded;read.length++;read.at+=width;while(chunkIndex<this.chunks.length&&read.at>=this.#ends[chunkIndex])chunkIndex++}}scan(){if(this.object!==void 0||this.#consumed===this.#size)return;for(let i=this.chunkAt(this.#consumed);i<this.chunks.length&&this.#invalidAt===void 0;i++){const pending=this.chunks[i];const base=i===0?0:this.#ends[i-1];for(let index=this.#consumed-base;index<pending.length&&this.#mode!==`invalid`;index++){if(this.#mode===`string`||this.#mode===`nested`&&this.#nestedInString){const end=this.stringBoundary(pending,index);this.#consumed+=end-index;index=end;if(index===pending.length)break}this.step(pending[index],this.#consumed);this.#consumed++}}}stringBoundary(fragment,start){let at=start;while(true){const quote=fragment.indexOf(`"`,at);const end=quote<0?fragment.length:quote;if(this.#mode===`string`){const entry=this.#current;if(!entry.needsDecoding&&CONTENT_ESCAPE.test(fragment.slice(at,end)))entry.needsDecoding=true}let slashStart=end;while(slashStart>at&&fragment[slashStart-1]===`\\`)slashStart--;const escaped=(end-slashStart)%2===1!==(slashStart===at&&this.#escape);this.#escape=quote<0&&escaped;if(quote<0||!escaped)return end;at=quote+1}}step(c,at){switch(this.#mode){case`root`:if(isWhitespace(c))return;if(c===`{`){this.#mode=`key-or-end`;return}this.fail();return;case`key-or-end`:if(isWhitespace(c))return;if(c===`}`){this.#mode=`closed`;return}if(c===`"`){this.beginKey(at);return}this.fail();return;case`key-only`:if(isWhitespace(c))return;if(c===`"`){this.beginKey(at);return}this.fail();return;case`key`:this.stepKey(c,at);return;case`colon`:if(isWhitespace(c))return;if(c===`:`){this.#mode=`value`;return}this.fail();return;case`value`:this.beginValue(c,at);return;case`string`:{const entry=this.#current;entry.end=at;this.#current=null;this.#mode=`comma-or-end`;return}case`scalar`:this.stepScalar(c,at);return;case`nested`:this.stepNested(c,at);return;case`comma-or-end`:if(isWhitespace(c))return;if(c===`,`){this.#mode=`key-only`;return}if(c===`}`){this.#mode=`closed`;return}this.fail();return;case`closed`:if(isWhitespace(c))return;this.fail();return;case`invalid`:return;default:assertNever$1(this.#mode)}}fail(){this.#invalidAt=this.#consumed;this.#mode=`invalid`;this.#current=null}beginKey(at){this.#mode=`key`;this.#keyStart=at+1;this.#keyEscaped=false;this.#escape=false}stepKey(c,at){if(c<` `){this.fail();return}if(this.#escape){this.#escape=false;return}if(c===`\\`){this.#escape=true;this.#keyEscaped=true;return}if(c!==`"`)return;const raw=this.slice(this.#keyStart,at);if(this.#keyEscaped)try{this.#key=JSON.parse(`"${raw}"`)}catch(_error){this.fail();return}else this.#key=raw;this.#mode=`colon`}open(entry){if(!this.#entries.has(this.#key))this.#order.push(this.#key);this.#entries.set(this.#key,entry);this.#current=entry}beginValue(c,at){if(isWhitespace(c))return;if(c===`"`){this.open({kind:`string`,start:at+1,end:-1,needsDecoding:false,invalidAt:void 0,length:void 0,text:void 0,prefixes:void 0});this.#escape=false;this.#mode=`string`;return}if(c===`}`||c===`,`||c===`:`||c===`]`){this.fail();return}this.open({kind:`value`,start:at,end:-1,parsed:void 0,invalid:false});if(c===`{`||c===`[`){this.#mode=`nested`;this.#nestedEnds=[c===`{`?`}`:`]`];this.#nestedInString=false;this.#escape=false;return}this.#mode=`scalar`}stepScalar(c,at){if(c!==`,`&&c!==`}`&&!isWhitespace(c))return;this.closeValue(at);this.#mode=c===`,`?`key-only`:c===`}`?`closed`:`comma-or-end`}stepNested(c,at){if(this.#nestedInString){this.#nestedInString=false;return}if(c===`"`){this.#nestedInString=true;return}if(c===`{`||c===`[`){this.#nestedEnds.push(c===`{`?`}`:`]`);return}if(c===`}`||c===`]`){if(this.#nestedEnds.pop()!==c){this.fail();return}if(this.#nestedEnds.length===0){this.closeValue(at+1);this.#mode=`comma-or-end`}}}closeValue(end){const entry=this.#current;entry.end=end;this.#current=null}};function assertNever$1(value,context){const rendered=JSON.stringify(value)??String(value);throw new Error(`unreachable variant${context?` in ${context}`:``}: ${rendered}`)}function isWindowsStylePath(value){return/^[A-Za-z]:[/\\]/.test(value)||value.startsWith(`\\\\`)}function abbreviateHomePath(path,home){if(home===void 0||home===``)return path;if(isWindowsStylePath(path)||isWindowsStylePath(home))return path;const root=home.replace(/\/+$/,``);if(root===``||root===`/`)return path;if(path.replace(/\/+$/,``)===root)return`~`;if(path.startsWith(`${root}/`))return`~${path.slice(root.length)}`;return path}function workspaceTitleOf(path){const trimmed=path.replace(/[/\\]+$/,``);const separator=Math.max(trimmed.lastIndexOf(`/`),trimmed.lastIndexOf(`\\`));return trimmed.slice(separator+1)}const UNGROUPED_KEY=``;function owningGroupKey(workspaces,sessionId){return workspaces.find(workspace=>workspace.sessionIds.includes(sessionId))?.workspaceId??``}function currentRowSessionId(list){let session=Object.values(list.byId).find(row=>(row.retainedBy.mainView??0)>0);const seen=new Set;while((session?.origin===`subagent`||session?.origin===`side`)&&session.parentId!==void 0&&!seen.has(session.id)){seen.add(session.id);const parent=list.byId[session.parentId];if(parent===void 0)break;session=parent}return session?.id}function workspaceLabel(cwd){if(cwd===void 0||cwd===``)return``;const base=workspaceTitleOf(cwd);return base!==``?base:cwd}function orderByRecency(sessionIds,summaries){return sessionIds.flatMap(id=>{const summary=summaries[id];if(summary===void 0)return[];return[{id,rank:summary.updatedAt}]}).sort((a,b)=>{if(a.rank!==b.rank)return b.rank-a.rank;return a.id<b.id?-1:1}).map(member=>member.id)}function reconcileManualOrder(memberIds,savedOrder,summaries,rowState){const members=new Map(memberIds.map(id=>[id,id]));const included=new Set;const ordered=[];for(const key of savedOrder??[]){const id=members.get(key);if(id===void 0||included.has(key))continue;ordered.push(id);included.add(key)}const archived=new Set(rowState?.archivedSessionIds);const pins=[];for(const sessionId of rowState?.pinnedSessionIds??[]){const id=members.get(sessionId);if(id===void 0||included.has(id)||archived.has(id)||summaries[id]===void 0)continue;pins.push(id);included.add(id)}const ordinary=[];const archives=[];for(const id of orderByRecency([...members.values()].filter(id=>!included.has(id)),summaries))if(archived.has(id))archives.push(id);else ordinary.push(id);return[...pins,...ordered,...ordinary,...archives]}function pinCurrentBlank(order,currentBlank){if(currentBlank===void 0)return[...order];return[currentBlank,...order.filter(id=>id!==currentBlank)]}function sessionVisible(session,current,archived,archivedFilter){if(session.origin===`subagent`||session.origin===`side`)return false;if(session.blank&&session.id!==current)return false;switch(archivedFilter){case`default`:return!archived.has(session.id);case`show`:return true;case`only`:return archived.has(session.id);default:return assertNever$1(archivedFilter)}}function sectionMembers(members,pinned,archived){const placeholders=[];const leading=[];const rest=[];for(const member of members)if(member.blank)placeholders.push(member);else if(!archived.has(member.id)&&pinned.has(member.id))leading.push(member);else rest.push(member);return[...placeholders,...leading,...rest]}function sessionTitle(session){return session.blank?``:session.title?.trim()??``}function buildGroup(key,workspaceId,cwd,createdAt,label,members){return{key,workspaceId,cwd,createdAt,label,sessions:[...members]}}function orderedUngrouped(members,stored,summaries){const byId=new Map(members.map(session=>[session.id,session]));return(stored===void 0?orderByRecency(members.map(session=>session.id),summaries):reconcileManualOrder(members.map(session=>session.id),stored,summaries)).flatMap(id=>{const session=byId.get(id);return session===void 0?[]:[session]})}function groupByWorkspace(list,workspaces,archived,archivedFilter,ungroupedOrder){const current=currentRowSessionId(list);const groups=[];const accounted=new Set;for(const workspace of workspaces){const members=[];for(const id of workspace.sessionIds){const summary=list.byId[id];if(summary===void 0)continue;accounted.add(id);if(!sessionVisible(summary,current,archived,archivedFilter))continue;members.push(summary)}if(archivedFilter===`only`&&members.length===0)continue;groups.push(buildGroup(workspace.workspaceId,workspace.workspaceId,workspace.path,Date.parse(workspace.createdAt),workspace.title,members))}const stray=list.ids.map(id=>list.byId[id]).filter(s=>s!==void 0&&!accounted.has(s.id)&&sessionVisible(s,current,archived,archivedFilter));if(stray.length>0)groups.push(buildGroup(``,void 0,void 0,void 0,``,orderedUngrouped(stray,ungroupedOrder,list.byId)));return groups}function visiblePendingKind(kind){switch(kind){case`approval`:case`plan-review`:case`question`:return kind;default:return}}function runningChildCount(list,parentId,statuses){return list.projectionsBySession[parentId]?.values.subagentCatalog?.reduce((count,child)=>count+((statuses.get(child.id)?.running??list.byId[child.id]?.running)===true?1:0),0)??0}function sessionNode(s,list,statuses,pinned,archived){const status=statuses.get(s.id);const pendingInteraction=visiblePendingKind(status?.pendingInteraction?.kind);const root=selectSessionDirectory(list,s.id);return{id:s.id,title:sessionTitle(s),blank:s.blank,running:status?.running??s.running,runningSubagentCount:runningChildCount(list,s.id,statuses),completed:status?.completionUnread===true,failed:status?.completionFailed===true,pinned:!archived.has(s.id)&&pinned.has(s.id),archived:archived.has(s.id),updatedAt:s.updatedAt,...root===void 0||root===``?{}:{cwd:root},...pendingInteraction===void 0?{}:{pendingInteraction}}}function deriveGroups(list,workspaces,rowState,statuses,view){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const expandedGroups=new Set(view.expandedGroups);const current=currentRowSessionId(list);const currentGroup=current===void 0?void 0:owningGroupKey(workspaces,current);const groups=[];for(const g of groupByWorkspace(list,workspaces,archived,rowState.archivedFilter,view.ungroupedOrder)){const expanded=expandedGroups.has(g.key);groups.push({key:g.key,workspaceId:g.workspaceId,cwd:g.cwd,createdAt:g.createdAt,label:g.label,sessionCount:g.sessions.length,expanded,containsCurrent:g.key===currentGroup,sessions:expanded?sectionMembers(g.sessions,pinned,archived).map(session=>sessionNode(session,list,statuses,pinned,archived)):[]})}return groups}function sessionMemberIds(list){return visibleSessionIds(list,[],`show`)}function visibleSessionIds(list,archivedSessionIds,archivedFilter){const archived=new Set(archivedSessionIds);const current=currentRowSessionId(list);return list.ids.filter(id=>{const s=list.byId[id];return s!==void 0&&sessionVisible(s,current,archived,archivedFilter)})}function deriveFlat(list,sessionIds,rowState,statuses){const archived=new Set(rowState.archivedSessionIds);const pinned=new Set(rowState.pinnedSessionIds);const current=currentRowSessionId(list);return sectionMembers(sessionIds.flatMap(id=>{const session=list.byId[id];return session!==void 0&&sessionVisible(session,current,archived,rowState.archivedFilter)?[session]:[]}),pinned,archived).map(session=>sessionNode(session,list,statuses,pinned,archived))}function workspaceLabels(workspaces){const workspaceBySession=new Map;for(const workspace of workspaces)for(const sessionId of workspace.sessionIds)if(!workspaceBySession.has(sessionId))workspaceBySession.set(sessionId,workspace.title);return summary=>workspaceBySession.get(summary.id)??workspaceLabel(summary.cwd)}function sessionSearchIndex(list,workspaces,archivedSessionIds,archivedFilter,previous){const archived=new Set(archivedSessionIds);const current=currentRowSessionId(list);const labelOf=workspaceLabels(workspaces);const sessions=orderByRecency(list.ids.filter(id=>{const summary=list.byId[id];return summary!==void 0&&!summary.blank&&sessionVisible(summary,current,archived,archivedFilter)}),list.byId).map(id=>list.byId[id]);const keys=summary=>({fuzzy:[sessionTitle(summary),labelOf(summary)],substring:[summary.id]});return previous===void 0?new TextSearchIndex(sessions,keys):previous.update(sessions,keys)}function deriveSearchResults(list,workspaces,query,archivedSessionIds,archivedFilter,statuses,content,limit,index){if(query.trim()===``)return{items:[],hasMore:false};const archived=new Set(archivedSessionIds);const current=currentRowSessionId(list);const labelOf=workspaceLabels(workspaces);const contentBySession=new Map;for(const item of content.items)if(!contentBySession.has(item.sessionId))contentBySession.set(item.sessionId,item);const orderedLocal=index.search(query);const ordered=[];const included=new Set;const include=summary=>{if(included.has(summary.id))return;included.add(summary.id);ordered.push(summary)};for(const summary of orderedLocal)include(summary);for(const item of content.items){const summary=list.byId[item.sessionId];if(summary!==void 0&&!summary.blank&&sessionVisible(summary,current,archived,archivedFilter))include(summary)}return{items:ordered.slice(0,limit).map(summary=>{const match=contentBySession.get(summary.id);const status=statuses.get(summary.id);const pendingInteraction=visiblePendingKind(status?.pendingInteraction?.kind);return{id:summary.id,title:sessionTitle(summary),workspace:labelOf(summary),running:status?.running??summary.running,runningSubagentCount:runningChildCount(list,summary.id,statuses),...pendingInteraction===void 0?{}:{pendingInteraction},completed:status?.completionUnread===true,failed:status?.completionFailed===true,archived:archived.has(summary.id),...match===void 0?{}:{snippet:match.snippet}}}),hasMore:content.hasMore||ordered.length>limit}}function folderPath(path){return(/^[A-Za-z]:[/\\]/.test(path)||path.startsWith(`\\\\`)?path.replaceAll(`\\`,`/`):path).replace(/\/+$/,``)}function owningParentFolder(path,parents){const child=folderPath(path);let owner;let length=-1;for(const parent of parents){const root=folderPath(parent);if(root.length>length&&child!==root&&child.startsWith(`${root}/`)){owner=parent;length=root.length}}return owner}const FLAT_SESSION_ORDER_KEY=`__flat_session_order__`;function copySessionOrders(orders){return Object.fromEntries(Object.entries(orders).map(([key,order])=>[key,[...order]]))}function createWorkspaceViewStore(){return(0,_deepseek_ai_dsh_client_store.defineStore)({init:()=>({groupBy:`workspace`,orderBy:`updated`,groupExpansion:{},sessionOrderByAccount:{},archivedFilter:`default`}),persist:`dsh.workspace.view.v5`,actions:{setGroupBy:(d,mode)=>{d.groupBy=mode},setOrderBy:(d,mode,initialOrders)=>{if(mode===d.orderBy)return;d.sessionOrderByAccount=mode===`manual`?copySessionOrders(initialOrders):{};d.orderBy=mode},setGroupExpanded:(d,key,expanded)=>{d.groupExpansion[key]=expanded},retainAccountKeys:(d,workspaceKeys)=>{const retained=new Set(workspaceKeys);d.groupExpansion=Object.fromEntries(Object.entries(d.groupExpansion).filter(([key])=>retained.has(key)));d.sessionOrderByAccount=Object.fromEntries(Object.entries(d.sessionOrderByAccount).filter(([key])=>retained.has(key)));delete d.sessionUpdatedAtByAccount},syncSessionOrders:(d,orders)=>{if(d.orderBy!==`manual`)return;Object.assign(d.sessionOrderByAccount,copySessionOrders(orders))},setSessionOrder:(d,accountKey,order,initialOrders)=>{if(d.orderBy===`updated`)d.sessionOrderByAccount=copySessionOrders(initialOrders);else Object.assign(d.sessionOrderByAccount,copySessionOrders(initialOrders));d.orderBy=`manual`;d.sessionOrderByAccount[accountKey]=[...order]},pinSessionOrder:(d,sessionId,accountKeys,source)=>{const selected=new Set(accountKeys);d.sessionOrderByAccount=Object.fromEntries(Object.entries(source.members).map(([key,members])=>{const order=reconcileManualOrder(members,d.sessionOrderByAccount[key],source.summaries,source.rowState);return[key,selected.has(key)?[sessionId,...order.filter(id=>id!==sessionId)]:order]}))},placeForkOrder:(d,childId,sourceId,accountKeys,source)=>{if(d.orderBy!==`manual`)return;const selected=new Set(accountKeys);for(const[key,members]of Object.entries(source.members)){if(!selected.has(key)||d.sessionOrderByAccount[key]?.includes(childId))continue;const order=reconcileManualOrder(members,d.sessionOrderByAccount[key],source.summaries,source.rowState).filter(id=>id!==childId);const at=order.indexOf(sourceId);if(at===-1)continue;d.sessionOrderByAccount[key]=[...order.slice(0,at),childId,...order.slice(at)]}},setArchivedFilter:(d,filter)=>{d.archivedFilter=filter}}})}function pinOrderSource(workspaces,list,rowState){const accounted=new Set(workspaces.flatMap(workspace=>workspace.sessionIds));return{members:Object.fromEntries([...workspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,list.ids.filter(id=>list.byId[id]!==void 0&&!accounted.has(id))],[FLAT_SESSION_ORDER_KEY,sessionMemberIds(list)]]),summaries:list.byId,rowState}}function pinOrderAccounts(workspaces,sessionId){return[owningGroupKey(workspaces,sessionId),FLAT_SESSION_ORDER_KEY]}var RecentSessionViews=class{sessions;workspaces;status;limit;order=[];current;held=new Map;syncing=false;requests=0;constructor(sessions,workspaces,status,limit){this.sessions=sessions;this.workspaces=workspaces;this.status=status;this.limit=limit}show(sessionId){const previous=this.current;if(previous!==void 0&&previous!==sessionId)this.order=[previous,...this.order.filter(id=>id!==previous)];if(sessionId!==void 0)this.order=this.order.filter(id=>id!==sessionId);this.current=sessionId;this.sync()}start(){const sync=()=>{this.sync()};const stops=[this.sessions.list.subscribe(sync),this.workspaces.list.subscribe(sync),this.status.subscribe(sync),this.limit.subscribe(sync)];return()=>{for(const stop of stops)stop();this.order=[];this.current=void 0;this.sync()}}sync(){this.requests++;if(this.syncing)return;this.syncing=true;try{let handled;do{handled=this.requests;this.order=this.selected();const wanted=new Set(this.order);for(const sessionId of this.order)if(!this.held.has(sessionId))this.acquire(sessionId);for(const[sessionId,reference]of[...this.held]){if(wanted.has(sessionId))continue;this.held.delete(sessionId);reference.release()}}while(this.requests!==handled)}finally{this.syncing=false}}selected(){const{byId}=this.sessions.list.getSnapshot();const workspaces=this.workspaces.list.getSnapshot();const status=this.status.getSnapshot();const eligible=this.order.filter(id=>id!==this.current&&isEligible(id,byId,workspaces));const counted=eligible.filter(id=>!needsAttention(id,byId,status)&&(byId[id]?.retainedBy.mainView??0)===0);const countedIds=new Set(counted);const pinned=new Set(workspaces.pinnedSessionIds);const kept=new Set([...counted.filter(id=>pinned.has(id)),...counted.filter(id=>!pinned.has(id))].slice(0,this.limit.getSnapshot()??Number.POSITIVE_INFINITY));return eligible.filter(id=>kept.has(id)||!countedIds.has(id))}acquire(sessionId){const target=this.sessions.subagentAddress(sessionId)??sessionId;try{this.held.set(sessionId,this.sessions.retain(target,{source:`recentViews`}))}catch(error){console.warn(`recent Session view retention failed:`,error);this.order=this.order.filter(id=>id!==sessionId);this.requests++}}};function isEligible(sessionId,byId,workspaces){const row=byId[sessionId];return row!==void 0&&!row.blank&&!workspaces.archivedSessionIds.includes(sessionId)}function needsAttention(sessionId,byId,status){const current=status.get(sessionId);return byId[sessionId]?.running===true||current?.running===true||current?.pendingInteraction!==void 0||current?.completionUnread===true}var DirectoryBrowseError=class extends Error{rpcError;name=`DirectoryBrowseError`;constructor(rpcError){super(`directory browse failed: ${rpcError.code}: ${rpcError.message}`);this.rpcError=rpcError}};var UiWorkspaceService=class extends _deepseek_ai_cordis.Service{directoryPicker;workspaces;sessions;view;notify;connecting=new Map;lifetime=new AbortController;selection=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)({},{persist:{name:`dsh.sessions.current`}});mainReference;recentViews;restorationNavigation;constructor(ctx,directoryPicker,workspaces,sessions,view,notify,recentViewLimit){super(ctx,`uiWorkspace`);this.directoryPicker=directoryPicker;this.workspaces=workspaces;this.sessions=sessions;this.view=view;this.notify=notify;this.recentViews=new RecentSessionViews(sessions,workspaces,ctx.uiSession.sessionStatus,recentViewLimit);ctx.effect(()=>{const stop=this.watchNavigation();const stopRecentViews=this.recentViews.start();return()=>{stop();this.lifetime.abort();const reference=this.mainReference;this.mainReference=void 0;reference?.release();stopRecentViews()}},`ui-workspace: Workspace navigation policy`)}connectWorkspace(workspaceId,options={}){return this.connectBlank(workspaceId,options)}async connectBlank(workspaceId,reuse){const workspace=this.workspaces.list.getSnapshot().items.find(item=>item.workspaceId===workspaceId);if(workspace===void 0)throw new Error(`uiWorkspace.connectWorkspace: unknown workspace ${workspaceId}`);const inflight=this.connecting.get(workspaceId);if(inflight!==void 0&&inflight.agentPreset===reuse.agentPreset)return inflight.attempt;const attempt=this.createInWorkspace(workspace,reuse).finally(()=>{if(this.connecting.get(workspaceId)?.attempt===attempt)this.connecting.delete(workspaceId)});this.connecting.set(workspaceId,{agentPreset:reuse.agentPreset,attempt});return attempt}createInWorkspace(workspace,options){const archived=this.workspaces.list.getSnapshot().archivedSessionIds;const sessions=this.sessions.list.getSnapshot();const blank=sessions.ids.find(id=>{const summary=sessions.byId[id];const listed=summary?.projectionValues?.agentPreset;return summary!==void 0&&summary.blank&&summary.cwd===workspace.path&&workspace.sessionIds.includes(id)&&!archived.includes(id)&&(options.agentPreset===void 0||typeof listed!==`string`||listed===options.agentPreset)});return this.createNamed({workspaceId:workspace.workspaceId,...blank===void 0?{}:{sessionId:blank},...options.agentPreset===void 0?{}:{agentPreset:options.agentPreset}})}async createNamed(request){const sessionId=await this.sessions.create(request);const named=request.sessionId;if(named!==void 0&&named!==sessionId)this.sessions.refreshProjections(named).catch(reason=>{console.warn(`declined blank Session projection reload failed:`,reason)});return sessionId}async restoreBlank(workspaceId,sessionId){await this.sessions.refreshProjections(sessionId);const recorded=this.sessions.list.getSnapshot().byId[sessionId]?.projectionValues?.agentPreset;const request={workspaceId,sessionId};if(typeof recorded!==`string`)return this.createNamed(request);try{return await this.createNamed({...request,agentPreset:recorded})}catch(error){const code=sessionCreateErrorOf(error)?.rpcError.code;if(code!==`agent-preset/not-found`&&code!==`agent-preset/invalid`)throw error;return this.createNamed(request)}}openSession(target){this.replaceMain(target,this.lifetime.signal,`reveal`)}openWorkspace(workspaceId,beforeOpen,options={}){return this.openWorkspaceSession(workspaceId,beforeOpen,options)}async openWorkspaceSession(workspaceId,beforeOpen,reuse){const navigation=AbortSignal.any([this.ctx.layout.beginNavigation(),this.lifetime.signal]);let sessionId;try{sessionId=await this.connectBlank(workspaceId,reuse)}catch(error){if(!navigation.aborted)this.notify({kind:`createFailed`,message:creationFailureMessage(error)});throw error}if(navigation.aborted)return;this.replaceMain(sessionId,navigation,`reveal`,beforeOpen)}async forkSession(sessionId,onCreated,options){return this.sessions.fork({sessionId,increaseTitle:true,onCreated:childId=>{onCreated?.(childId);this.placeFork(childId,sessionId)},...options?.allowMigration===void 0?{}:{allowMigration:options.allowMigration},...options?.atSeq===void 0?{}:{atSeq:options.atSeq}})}placeFork(childId,sourceId){const{items,pinnedSessionIds,archivedSessionIds,phase}=this.workspaces.list.getSnapshot();if(this.lifetime.signal.aborted||phase!==`ready`)return;this.view.placeForkOrder(childId,sourceId,pinOrderAccounts(items,sourceId),pinOrderSource(items,this.sessions.list.getSnapshot(),{pinnedSessionIds,archivedSessionIds}))}startSession(workspaceId,options){const{agentPreset,...draft}=options??{};const draftOptions=options===void 0?void 0:draft;const initializeDraft=draftOptions!==void 0&&(draftOptions.prompt!==void 0||(draftOptions.whenDraftExists??(draftOptions.clearPreviousDraft===true?`replace`:`keep`))===`replace`);const workspace=this.workspaces.list.getSnapshot();const sessions=this.sessions.list.getSnapshot();const current=this.mainReference?.sessionId;const currentWorkspaceId=current===void 0?void 0:workspace.items.find(item=>item.sessionIds.includes(current))?.workspaceId;const recent=workspace.phase===`ready`&&sessions.phase===`ready`?recentWorkspace(workspace.items,sessions.byId):void 0;const target=workspaceId??currentWorkspaceId??recent;if(target===void 0){if(initializeDraft){this.notify({kind:`createFailed`,message:this.ctx.locale.bind(`workspace`)(`draft.workspaceRequired`)});return}this.clearMain();return}this.openWorkspace(target,initializeDraft?id=>{const binding=this.sessions.binding(id);if(binding===void 0)this.draftPreparationFailed();this.prepareDraft(binding,draftOptions)}:void 0,agentPreset===void 0?{}:{agentPreset}).catch(reason=>{console.warn(`new session failed:`,reason)})}prepareDraft(binding,options){const conversation=this.ctx.get(`conversation`);if(conversation===void 0)this.draftPreparationFailed();if(conversation.input.requestDraftInitialization(binding,options)===`blocked`)this.draftPreparationFailed()}draftPreparationFailed(){const message=this.ctx.locale.bind(`workspace`)(`draft.initializationFailed`);this.notify({kind:`createFailed`,message});throw new Error(message)}async archiveSession(sessionId,options={}){await this.workspaces.archiveSession(sessionId,options);if(this.mainReference?.sessionId===sessionId)this.clearMain()}async unarchiveSession(sessionId){await this.workspaces.unarchiveSession(sessionId)}async archiveAllSessions(workspaceId){const archived=await this.workspaces.archiveAllSessions(workspaceId);const current=this.mainReference?.sessionId;if(current!==void 0&&archived.includes(current))this.clearMain();return archived}async pinSession(sessionId){await this.workspaces.pinSession(sessionId);const{items,pinnedSessionIds,archivedSessionIds}=this.workspaces.list.getSnapshot();this.view.pinSessionOrder(sessionId,pinOrderAccounts(items,sessionId),pinOrderSource(items,this.sessions.list.getSnapshot(),{pinnedSessionIds,archivedSessionIds}))}async unpinSession(sessionId){await this.workspaces.unpinSession(sessionId)}async pickDirectory(){const result=await this.directoryPicker.pick();if(!result.ok)throw new Error(`directory picker failed: ${result.error.message}`);return result.value}async listDirectory(path,signal){const result=await this.directoryPicker.list(path,signal);if(!result.ok)throw new DirectoryBrowseError(result.error);return result.value}async createDirectory(path,name){const result=await this.directoryPicker.createDirectory(path,name);if(!result.ok)throw new DirectoryBrowseError(result.error);return result.value}whenAccess(workspaceId,action,callback){const access=this.ctx.get(`remoteAccess`);if(access===void 0)throw new Error(`ui-workspace: whenAccess requires the remoteAccess service`);return access.whenResourceAccess(`workspace`,workspaceId,action,callback)}watchNavigation(){let initial=`waiting`;const reconcile=()=>{if(this.lifetime.signal.aborted)return;if(this.clearArchivedCurrent())return;if(initial!==`waiting`||this.restorationNavigation?.aborted===true)return;const workspace=this.workspaces.list.getSnapshot();const sessions=this.sessions.list.getSnapshot();if(workspace.phase!==`ready`||sessions.phase!==`ready`)return;if(this.mainReference!==void 0){initial=`done`;return}initial=`connecting`;this.restoreSelection(workspace,sessions).then(()=>{initial=`done`},reason=>{if(this.lifetime.signal.aborted)return;initial=`waiting`;console.warn(`initial Session restoration failed:`,reason)})};const disposeWorkspaces=this.workspaces.list.subscribe(reconcile);const disposeSessions=this.sessions.list.subscribe(reconcile);reconcile();return()=>{this.lifetime.abort();disposeSessions();disposeWorkspaces()}}async restoreSelection(workspaces,sessions){const saved=this.selection.getSnapshot();if(saved.subagentAddress!==void 0){this.replaceMain(saved.subagentAddress,this.lifetime.signal,`preserve`);return}const summary=saved.sessionId===void 0?void 0:sessions.byId[saved.sessionId];const workspace=summary===void 0?void 0:workspaces.items.find(item=>item.sessionIds.includes(summary.id));if(summary!==void 0&&(!summary.blank||workspace===void 0)){this.replaceMain(summary.id,this.lifetime.signal,`preserve`);return}const navigation=AbortSignal.any([this.ctx.layout.beginNavigation(),this.lifetime.signal]);this.restorationNavigation=navigation;let sessionId;if(summary!==void 0&&workspace!==void 0&&summary.cwd===workspace.path&&!workspaces.archivedSessionIds.includes(summary.id))sessionId=await this.restoreBlank(workspace.workspaceId,summary.id);let target=workspace?.workspaceId??recentWorkspace(workspaces.items,sessions.byId);if(target===void 0&&workspaces.items.length===0&&sessions.ids.length===0){const prepared=await this.initializeDefaultWorkspace(navigation);if(navigation.aborted)return;target=prepared?.workspaceId}if(sessionId===void 0&&target!==void 0)sessionId=await this.connectWorkspace(target);if(sessionId!==void 0&&!navigation.aborted)this.replaceMain(sessionId,navigation,`preserve`)}async initializeDefaultWorkspace(signal){try{return await this.workspaces.initializeDefault(signal)}catch(_error){if(!signal.aborted)this.notify({kind:`defaultWorkspaceFailed`});return}}clearArchivedCurrent(){const current=this.mainReference?.sessionId;if(current===void 0||!this.workspaces.list.getSnapshot().archivedSessionIds.includes(current))return false;this.clearMain();return true}clearMain(){const previous=this.mainReference;this.mainReference=void 0;this.selection.set({});this.recentViews.show(void 0);previous?.release();this.ctx.layout.selectPanel(null)}replaceMain(target,signal,panel,beforeOpen){signal.throwIfAborted();const reference=this.sessions.retain(target,{source:`mainView`,facets:{conversation:true}});try{signal.throwIfAborted();beforeOpen?.(reference.sessionId);if(signal.aborted){reference.release();return}const subagentAddress=typeof target===`string`?this.sessions.subagentAddress(reference.sessionId):target;this.selection.set({sessionId:reference.sessionId,...subagentAddress===void 0?{}:{subagentAddress}})}catch(error){reference.release();throw error}const previous=this.mainReference;this.mainReference=reference;this.recentViews.show(reference.sessionId);previous?.release();if(panel===`reveal`)this.ctx.layout.selectPanel(null)}};function sessionCreateErrorOf(error){return error instanceof Error&&error.name===`SessionCreateError`?error:void 0}function creationFailureMessage(error){const refused=sessionCreateErrorOf(error);if(refused!==void 0)return`${refused.rpcError.code}: ${refused.rpcError.message}`;return error instanceof Error?error.message:String(error)}function recentWorkspace(workspaces,sessions){let selected;let selectedTime=Number.NEGATIVE_INFINITY;for(const workspace of workspaces){let latest=Number.NEGATIVE_INFINITY;for(const sessionId of workspace.sessionIds){const session=sessions[sessionId];if(session!==void 0)latest=Math.max(latest,session.updatedAt)}if(latest===Number.NEGATIVE_INFINITY)latest=Date.parse(workspace.createdAt);if(selected===void 0||latest>selectedTime){selected=workspace.workspaceId;selectedTime=latest}}return selected}function r(e){var t,f,n=``;if(`string`==typeof e||`number`==typeof e)n+=e;else if(`object`==typeof e)if(Array.isArray(e)){var o=e.length;for(t=0;t<o;t++)e[t]&&(f=r(e[t]))&&(n&&(n+=` `),n+=f)}else for(f in e)e[f]&&(n&&(n+=` `),n+=f);return n}function clsx(){for(var e,t,f=0,n=``,o=arguments.length;f<o;f++)(e=arguments[f])&&(t=r(e))&&(n&&(n+=` `),n+=t);return n}var WorkspaceBrowser_module_css_default={"archiveActivity":`bhn1Oq_archiveActivity`,"clearButton":`bhn1Oq_clearButton`,"deleteAction":`bhn1Oq_deleteAction`,"deleteStatus":`bhn1Oq_deleteStatus`,"empty":`bhn1Oq_empty`,"emptyAction":`bhn1Oq_emptyAction`,"emptyState":`bhn1Oq_emptyState`,"flatList":`bhn1Oq_flatList`,"groupSection":`bhn1Oq_groupSection`,"headerActions":`bhn1Oq_headerActions`,"headerActionsHidden":`bhn1Oq_headerActionsHidden`,"iconButton":`bhn1Oq_iconButton`,"list":`bhn1Oq_list`,"listArea":`bhn1Oq_listArea`,"listTopDropActive":`bhn1Oq_listTopDropActive`,"listTopDropIndicator":`bhn1Oq_listTopDropIndicator`,"rail":`bhn1Oq_rail`,"renameError":`bhn1Oq_renameError`,"renameInput":`bhn1Oq_renameInput`,"root":`bhn1Oq_root`,"search":`bhn1Oq_search`,"search-skeleton":`bhn1Oq_search-skeleton`,"searchButton":`bhn1Oq_searchButton`,"searchExpanded":`bhn1Oq_searchExpanded`,"searchInput":`bhn1Oq_searchInput`,"searchSlot":`bhn1Oq_searchSlot`,"searchSlotExpanded":`bhn1Oq_searchSlotExpanded`,"searchSpacingMotion":`bhn1Oq_searchSpacingMotion`,"searchStatus":`bhn1Oq_searchStatus`,"searchTree":`bhn1Oq_searchTree`,"sectionHeader":`bhn1Oq_sectionHeader`,"sectionLabel":`bhn1Oq_sectionLabel`,"sectionLabelHidden":`bhn1Oq_sectionLabelHidden`,"sessionOverflowButton":`bhn1Oq_sessionOverflowButton`,"skeletonBar":`bhn1Oq_skeletonBar`,"skeletonBarWide":`bhn1Oq_skeletonBarWide`,"skeletonBars":`bhn1Oq_skeletonBars`,"skeletonDot":`bhn1Oq_skeletonDot`,"skeletonRow":`bhn1Oq_skeletonRow`,"treeBody":`bhn1Oq_treeBody`,"viewOptionsMenu":`bhn1Oq_viewOptionsMenu`,"wide":`bhn1Oq_wide`,"wide-in":`bhn1Oq_wide-in`,"workspaceDropAfter":`bhn1Oq_workspaceDropAfter`,"workspaceDropBefore":`bhn1Oq_workspaceDropBefore`};function WorkspaceDialogs({request,workspaces,renameWorkspace,deleteWorkspace,settleWorkspaceAction,t}){const composingRef=(0,react.useRef)(false);const renameTarget=request.action===`rename`?request:null;const[renameDraft,setRenameDraft]=(0,react.useState)(request.displayTitle);const[renaming,setRenaming]=(0,react.useState)(false);const[renameError,setRenameError]=(0,react.useState)(null);const renameTrimmed=renameDraft.trim();const renameDuplicate=renameTarget!==null&&renameTrimmed!==``&&workspaces.some(w=>w.workspaceId!==renameTarget.workspaceId&&w.title===renameTrimmed);const renameBlocked=renaming||renameTrimmed===``||renameTarget===null||renameTrimmed===renameTarget.storedTitle||renameDuplicate;const closeRename=(0,react.useCallback)(()=>{if(renaming)return;settleWorkspaceAction();setRenameError(null)},[renaming,settleWorkspaceAction]);const confirmRename=(0,react.useCallback)(()=>{if(renameBlocked)return;setRenaming(true);setRenameError(null);renameWorkspace(renameTarget.workspaceId,renameTrimmed).then(()=>{setRenaming(false);settleWorkspaceAction()}).catch(reason=>{setRenaming(false);setRenameError(reason instanceof Error?reason.message:String(reason))})},[renameBlocked,renameTarget,renameTrimmed,renameWorkspace,settleWorkspaceAction]);const deleteTarget=request.action===`delete`?request:null;const[deleting,setDeleting]=(0,react.useState)(false);const[deleteCommittedId,setDeleteCommittedId]=(0,react.useState)(null);const[deleteError,setDeleteError]=(0,react.useState)(null);(0,react.useEffect)(()=>{if(deleteCommittedId===null||workspaces.some(workspace=>workspace.workspaceId===deleteCommittedId))return;setDeleting(false);setDeleteCommittedId(null);settleWorkspaceAction()},[deleteCommittedId,workspaces,settleWorkspaceAction]);const closeDelete=(0,react.useCallback)(()=>{if(deleting)return;settleWorkspaceAction();setDeleteError(null)},[deleting,settleWorkspaceAction]);const confirmDelete=(0,react.useCallback)(()=>{if(deleting||deleteTarget===null)return;setDeleting(true);setDeleteCommittedId(null);setDeleteError(null);deleteWorkspace(deleteTarget.workspaceId).then(()=>{setDeleteCommittedId(deleteTarget.workspaceId)}).catch(reason=>{setDeleting(false);setDeleteError(reason instanceof Error?reason.message:String(reason))})},[deleteTarget,deleteWorkspace,deleting]);return(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.Modal,{open:renameTarget!==null,onClose:closeRename,closeLabel:t(`close`),title:t(`rename.workspace.title`),footer:(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,disabled:renaming,onClick:closeRename,children:t(`cancel`)}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`primary`,disabled:renameBlocked,onClick:confirmRename,children:t(`rename`)})]}),children:[(0,react_jsx_runtime.jsx)(`input`,{className:WorkspaceBrowser_module_css_default.renameInput,value:renameDraft,"aria-label":t(`field.workspaceName`),"data-modal-autofocus":true,disabled:renaming,onFocus:e=>{e.target.select()},onChange:e=>{setRenameDraft(e.target.value);setRenameError(null)},onCompositionStart:()=>{composingRef.current=true},onCompositionEnd:()=>{composingRef.current=false},onKeyDown:e=>{if(e.key===`Enter`&&!composingRef.current){e.preventDefault();confirmRename()}}}),renameDuplicate&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.renameError,role:`alert`,children:t(`conflict.named`,{name:renameTrimmed})}),renameError!==null&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.renameError,role:`alert`,children:renameError})]}),(0,react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.Modal,{open:deleteTarget!==null,onClose:closeDelete,closeLabel:t(`close`),title:t(`delete.workspace`),...deleteTarget===null?{}:{description:t(`delete.desc`,{name:deleteTarget.displayTitle})},footer:(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,disabled:deleting,onClick:closeDelete,children:t(`cancel`)}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,className:WorkspaceBrowser_module_css_default.deleteAction,disabled:deleting,onClick:confirmDelete,children:t(`delete.workspace`)})]}),children:[deleting&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.deleteStatus,role:`status`,children:t(`delete.pending`)}),deleteError!==null&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.renameError,role:`alert`,children:deleteError})]})]})}const DEFAULT_WORKSPACE_DIRECTORY=`default-workspace`;function workspaceDisplayTitle(title,localizedDefault){return title===`default-workspace`?localizedDefault:title}var Rows_module_css_default={"archived":`YDXeBa_archived`,"arrow":`YDXeBa_arrow`,"arrowOpen":`YDXeBa_arrowOpen`,"chevron":`YDXeBa_chevron`,"dot":`YDXeBa_dot`,"dragPreview":`YDXeBa_dragPreview`,"dropAfter":`YDXeBa_dropAfter`,"dropBefore":`YDXeBa_dropBefore`,"folder":`YDXeBa_folder`,"folderActive":`YDXeBa_folderActive`,"hoverArchived":`YDXeBa_hoverArchived`,"hoverContent":`YDXeBa_hoverContent`,"hoverPath":`YDXeBa_hoverPath`,"hoverStatus":`YDXeBa_hoverStatus`,"hoverTime":`YDXeBa_hoverTime`,"hoverTitle":`YDXeBa_hoverTitle`,"iconButton":`YDXeBa_iconButton`,"menuOpen":`YDXeBa_menuOpen`,"meta":`YDXeBa_meta`,"pinIndicator":`YDXeBa_pinIndicator`,"pinnedAction":`YDXeBa_pinnedAction`,"projectRow":`YDXeBa_projectRow`,"projectText":`YDXeBa_projectText`,"renameInput":`YDXeBa_renameInput`,"rowActions":`YDXeBa_rowActions`,"rowQuickActions":`YDXeBa_rowQuickActions`,"rowResting":`YDXeBa_rowResting`,"searchResultHeading":`YDXeBa_searchResultHeading`,"searchResultMeta":`YDXeBa_searchResultMeta`,"searchResultRow":`YDXeBa_searchResultRow`,"searchResultSnippet":`YDXeBa_searchResultSnippet`,"searchResultTitle":`YDXeBa_searchResultTitle`,"searchResultWorkspace":`YDXeBa_searchResultWorkspace`,"selected":`YDXeBa_selected`,"sessionRow":`YDXeBa_sessionRow`,"slot":`YDXeBa_slot`,"time":`YDXeBa_time`,"timestamp":`YDXeBa_timestamp`,"title":`YDXeBa_title`,"visuallyHidden":`YDXeBa_visuallyHidden`};const DRAG_PREVIEW_PROPERTIES=[`--dsh-sidebar-row-padding`,`--dsh-sidebar-label-gap`,`--dsh-sidebar-paint-inset`];const SESSION_DRAG_TYPE=`application/x-dsh-session`;function displayTitle(node,t){return node.blank?t(`session.new`):node.title||t(`session.untitled`)}function timeLabel(updatedAt,now,t){const{unit,n}=(0,_deepseek_ai_dsh_client_ui_primitives_client.relativeTime)(updatedAt,now);return unit===`now`?t(`time.now`):t(`time.${unit}`,{n})}function hoverTimeLabel(updatedAt,now,t){const{unit,n}=(0,_deepseek_ai_dsh_client_ui_primitives_client.relativeTime)(updatedAt,now);return unit===`now`?t(`time.now`):t(`time.ago`,{t:t(`time.${unit}`,{n})})}function createdLabel(createdAt,t){const d=new Date(createdAt);const pad2=v=>String(v).padStart(2,`0`);return t(`hover.created`,{time:`${t(`date.ymd`,{y:d.getFullYear(),m:d.getMonth()+1,d:d.getDate()})} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`})}function WorkspaceHoverContent({label,cwd,createdAt,t}){return(0,react_jsx_runtime.jsxs)(`div`,{className:Rows_module_css_default.hoverContent,children:[(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverTitle,children:label}),(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverPath,children:cwd}),(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverTime,children:createdLabel(createdAt,t)})]})}function rowHalf(e){const rect=e.currentTarget.getBoundingClientRect();return e.clientY<rect.top+rect.height/2?`before`:`after`}function ProjectRowItem(props){const workspaceId=props.group.workspaceId;return workspaceId===void 0?(0,react_jsx_runtime.jsx)(UngroupedProjectRow,{...props}):(0,react_jsx_runtime.jsx)(WorkspaceProjectRow,{...props,workspaceId})}function UngroupedProjectRow(props){return(0,react_jsx_runtime.jsx)(ProjectRow,{...props,actions:{reorder:false}})}function WorkspaceProjectRow({workspaceId,...props}){const{useWorkspaceAccess}=props;const actions={create:useWorkspaceAccess(workspaceId,`session/create`)?()=>{props.onCreate(workspaceId)}:void 0,reorder:useWorkspaceAccess(workspaceId,`workspace/insertBefore`)};return(0,react_jsx_runtime.jsx)(ProjectRow,{...props,actions})}function ProjectRow({group,containsCurrentDescendant=false,onToggle,drag:offeredDrag,home,newShortcut,t,actions,renderFactorySlot,useContextMenuOpener,useContextMenu}){const{getTriggerProps}=useContextMenu();const drag=actions.reorder?offeredDrag:void 0;const create=actions.create;const row=group;const label=row.workspaceId===void 0?t(`group.ungrouped`):row.label;const active=containsCurrentDescendant||group.expanded&&group.containsCurrent;const menuOpener=(0,react.useId)();const menuOpen=useContextMenuOpener(opener=>opener===menuOpener);const dragPreview=(0,_deepseek_ai_dsh_client_ui_primitives_client.useRowDragPreview)(Rows_module_css_default.dragPreview,DRAG_PREVIEW_PROPERTIES);const workspaceMenuTarget=row.workspaceId!==void 0&&row.cwd!==void 0?{workspaceId:row.workspaceId,path:row.cwd}:void 0;const ownRow=(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(Rows_module_css_default.projectRow,menuOpen&&Rows_module_css_default.menuOpen),"data-row-key":`workspace:${group.key}`,role:`treeitem`,"aria-expanded":row.expanded,onClick:onToggle,...getTriggerProps(workspaceMenuTarget===void 0?void 0:{kind:`workspace`,value:{...workspaceMenuTarget,displayTitle:label}},void 0,menuOpener),draggable:drag!==void 0,onDragStart:drag===void 0?void 0:e=>{e.dataTransfer.effectAllowed=`move`;e.dataTransfer.setData(`text/plain`,row.key);drag.start();dragPreview.start(e)},onDragEnd:()=>{if(dragPreview.clear())drag?.end()},children:[(0,react_jsx_runtime.jsx)(`span`,{className:clsx(Rows_module_css_default.slot,Rows_module_css_default.folder,active&&Rows_module_css_default.folderActive),children:row.expanded?(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFolderOpenRegular,{}):(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFolderCloseRegular,{})}),(0,react_jsx_runtime.jsx)(`span`,{className:clsx(Rows_module_css_default.slot,Rows_module_css_default.chevron),children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconTriangleRightFillRegular,{className:clsx(Rows_module_css_default.arrow,row.expanded&&Rows_module_css_default.arrowOpen)})}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.projectText,children:(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.title,children:label})}),(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowActions,children:[workspaceMenuTarget!==void 0&&renderFactorySlot(`contextMenu.button`,{target:{kind:`workspace`,value:{...workspaceMenuTarget,displayTitle:label}},label:t(`actions.workspace.aria`,{name:label}),size:`row`,opener:menuOpener}),create!==void 0&&(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`actions.newSession`),shortcutKeys:newShortcut?.keys,side:`bottom`,align:`end`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:Rows_module_css_default.iconButton,"aria-keyshortcuts":newShortcut?.aria,"aria-label":t(`actions.newSession.aria`,{name:label}),onClick:e=>{e.stopPropagation();create()},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconNewChatOutlineRegular,{size:14})})})]})]});if(row.createdAt===void 0)return ownRow;return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.HoverCard,{anchor:ownRow,content:(0,react_jsx_runtime.jsx)(WorkspaceHoverContent,{label:row.label,cwd:row.cwd===void 0?void 0:abbreviateHomePath(row.cwd,home),createdAt:row.createdAt,t}),openDelayMs:800,grouped:true,disabled:menuOpen,copyText:row.cwd,copyLabel:t(`copy`),copiedLabel:t(`hover.copied`)})}function assertNever(value){throw new Error(`unknown pending interaction: ${String(value)}`)}function sessionStatuses(node,t){const subagentCount=node.runningSubagentCount??0;const subagents=subagentCount===0?void 0:{state:`ongoing`,label:t(subagentCount===1?`status.subagentsRunning.one`:`status.subagentsRunning.other`,{n:subagentCount})};let pending;switch(node.pendingInteraction){case`approval`:pending={state:`warning`,label:t(`status.waitingApproval`),trailingLabel:t(`status.compact.approval`)};break;case`plan-review`:pending={state:`warning`,label:t(`status.planReview`),trailingLabel:t(`status.compact.planReview`)};break;case`question`:pending={state:`warning`,label:t(`status.waitingAnswer`),trailingLabel:t(`status.compact.answer`)};break;case void 0:break;default:return assertNever(node.pendingInteraction)}const completion=node.failed?{state:`error`,label:t(`status.failed`)}:{state:`done`,label:t(`status.unread`)};const unread=node.completed?[completion]:[];if(pending!==void 0)return subagents===void 0?[pending,...unread]:[pending,subagents,...unread];if(node.running){const primary={state:`ongoing`,label:t(`status.running`)};return subagents===void 0?[primary,...unread]:[primary,subagents,...unread]}if(subagents!==void 0)return[subagents,...unread];if(node.completed)return[completion];return[{state:`idle`,label:t(`status.idle`)}]}function SessionStatusDots({statuses}){return(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot,{state:statuses[0].state}),statuses.map(status=>(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.visuallyHidden,children:status.label},status.label))]})}function PinnedIndicator({t}){const label=t(`row.pinned`);return(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.pinIndicator,role:`img`,"aria-label":label,title:label,children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconPinFillRegular,{size:14})})}function SessionHoverContent({node,cwd,now,renderSlot,t}){const statuses=sessionStatuses(node.archived?{...node,completed:false}:node,t).filter(status=>!(node.archived&&status.state===`idle`));return(0,react_jsx_runtime.jsxs)(`div`,{className:Rows_module_css_default.hoverContent,children:[(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverTitle,children:displayTitle(node,t)}),cwd!==void 0&&(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverPath,children:cwd}),!node.blank&&(0,react_jsx_runtime.jsx)(`div`,{className:Rows_module_css_default.hoverTime,children:hoverTimeLabel(node.updatedAt,now,t)}),renderSlot(`sidebar.session.row.hover`,{sessionId:node.id}),statuses.map(status=>(0,react_jsx_runtime.jsxs)(`div`,{className:Rows_module_css_default.hoverStatus,children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot,{state:status.state}),(0,react_jsx_runtime.jsx)(`span`,{children:status.label})]},status.label)),node.archived&&(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(Rows_module_css_default.hoverStatus,Rows_module_css_default.hoverArchived),children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveOutlineRegular,{size:14}),(0,react_jsx_runtime.jsx)(`span`,{children:t(`row.archived`)})]})]})}function SearchResultItem({result,currentId,onOpen,onUnarchive,useSessionAccess,t}){const selected=result.id===currentId;const canUnarchive=useSessionAccess(result.id,`workspace/unarchiveSession`);const statuses=sessionStatuses(result,t);const primaryStatus=statuses[0];return(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(Rows_module_css_default.searchResultRow,selected&&Rows_module_css_default.selected,result.archived&&Rows_module_css_default.archived),role:`treeitem`,"aria-selected":selected,"aria-description":result.archived?t(`toast.archivedNotOpenable`):void 0,onClick:()=>{onOpen(result.id)},children:[(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.searchResultHeading,children:[(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.slot,children:!result.archived&&primaryStatus.state!==`idle`&&(0,react_jsx_runtime.jsx)(SessionStatusDots,{statuses})}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.searchResultTitle,children:result.title||t(`session.untitled`)}),result.archived&&canUnarchive&&(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.rowActions,children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`actions.unarchive`),side:`bottom`,align:`end`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:Rows_module_css_default.iconButton,"aria-label":t(`menu.unarchiveSession`),onClick:e=>{e.stopPropagation();onUnarchive(result.id)},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconUnarchiveOutlineRegular,{size:14})})})})]}),(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.searchResultMeta,children:[(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.searchResultWorkspace,children:result.workspace||t(`group.ungrouped`)}),result.snippet!==void 0&&(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.searchResultSnippet,children:result.snippet})]})]})}function SessionNodeItem({node,currentId,now,onOpen,onRenameRequest,renderSlot,renderFactorySlot,useContextMenuOpener,useContextMenu,onReveal,drag,home,useSessionAccess,t}){const{getTriggerProps}=useContextMenu();const row=node;const title=displayTitle(node,t);const selected=node.id===currentId;const statuses=sessionStatuses(node,t);const primaryStatus=statuses[0];const showStatus=primaryStatus.state!==`idle`;const renamable=useSessionAccess(node.id,`session/rename`);const reorderable=useSessionAccess(node.id,`workspace/insertSessionBefore`);const draggable=!row.blank&&!row.archived;const reorderDraggable=draggable&&drag!==void 0&&reorderable;const menuOpener=(0,react.useId)();const menuOpen=useContextMenuOpener(opener=>opener===menuOpener);const dragPreview=(0,_deepseek_ai_dsh_client_ui_primitives_client.useRowDragPreview)(Rows_module_css_default.dragPreview,DRAG_PREVIEW_PROPERTIES);const rowRef=(0,react.useRef)(null);const titleRef=(0,react.useRef)(null);const renameArmed=(0,react.useRef)(false);const disarmRename=(0,react.useRef)(()=>{renameArmed.current=false}).current;const marquee=(0,_deepseek_ai_dsh_client_ui_primitives_client.useHoverMarquee)(titleRef,{hold:menuOpen});(0,react.useEffect)(()=>{if(onReveal===void 0)return;rowRef.current?.scrollIntoView({block:`nearest`});onReveal(node)},[node,onReveal]);const armRename=(0,react.useCallback)(e=>{if(e.detail!==1)return;renameArmed.current=true;window.addEventListener(`blur`,disarmRename,{once:true})},[disarmRename]);const requestRename=(0,react.useCallback)(e=>{e.stopPropagation();if(!renameArmed.current)return;renameArmed.current=false;onRenameRequest(node.id,row.title)},[node.id,onRenameRequest,row.title]);return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.HoverCard,{anchor:(0,react_jsx_runtime.jsxs)(`div`,{ref:rowRef,"data-row-key":`session:${node.id}`,className:clsx(Rows_module_css_default.sessionRow,selected&&Rows_module_css_default.selected,menuOpen&&Rows_module_css_default.menuOpen,row.archived&&Rows_module_css_default.archived,drag?.marker===`before`&&Rows_module_css_default.dropBefore,drag?.marker===`after`&&Rows_module_css_default.dropAfter),role:`treeitem`,"aria-selected":selected,"aria-description":row.archived?t(`toast.archivedNotOpenable`):void 0,tabIndex:0,onClick:()=>{onOpen(node.id)},...getTriggerProps(row.blank?void 0:{kind:`session`,value:{sessionId:node.id,displayTitle:row.title}},{onKeyDown:event=>{if(event.target!==event.currentTarget||event.key!==`Enter`&&event.key!==` `)return;if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();onOpen(node.id)}},menuOpener),onPointerEnter:marquee.onPointerEnter,onPointerLeave:marquee.onPointerLeave,draggable,onDragStart:!draggable?void 0:e=>{e.dataTransfer.effectAllowed=reorderDraggable?`copyMove`:`copy`;e.dataTransfer.setData(SESSION_DRAG_TYPE,node.id);if(reorderDraggable){e.dataTransfer.setData(`text/plain`,node.id);drag.start()}dragPreview.start(e)},onDragEnd:e=>{if(dragPreview.clear())drag?.end(e.dataTransfer.dropEffect===`copy`)},onDragOver:drag===void 0?void 0:e=>{if(!drag.active)return;e.preventDefault();e.dataTransfer.dropEffect=`move`;drag.hover(rowHalf(e))},onDrop:drag===void 0?void 0:e=>{if(!drag.active)return;e.preventDefault();drag.drop(rowHalf(e))},children:[(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.slot,children:!row.archived&&!row.blank&&(showStatus?(0,react_jsx_runtime.jsx)(SessionStatusDots,{statuses}):renderSlot(`sidebar.session.row.leading`,{sessionId:node.id}))}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.MarqueeText,{ref:titleRef,className:Rows_module_css_default.title,onMouseDown:armRename,onDoubleClick:row.blank||!renamable?void 0:requestRename,children:title}),!row.blank&&(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowResting,children:[(0,react_jsx_runtime.jsx)(`span`,{className:clsx(Rows_module_css_default.time,primaryStatus.trailingLabel===void 0&&Rows_module_css_default.timestamp),"aria-hidden":primaryStatus.trailingLabel===void 0?void 0:true,children:primaryStatus.trailingLabel??timeLabel(row.updatedAt,now,t)}),renderSlot(`sidebar.session.row.trailing`,{sessionId:node.id}),row.pinned&&!row.archived&&(0,react_jsx_runtime.jsx)(PinnedIndicator,{t})]}),!row.blank&&(0,react_jsx_runtime.jsxs)(`span`,{className:Rows_module_css_default.rowActions,onClick:e=>{e.stopPropagation()},children:[renderFactorySlot(`contextMenu.button`,{target:{kind:`session`,value:{sessionId:node.id,displayTitle:row.title}},label:t(`actions.session.aria`,{name:title}),size:`row`,opener:menuOpener}),(0,react_jsx_runtime.jsx)(`span`,{className:Rows_module_css_default.rowQuickActions,children:[(0,react_jsx_runtime.jsx)(__wtpSessionGroupButton,{node}),renderSlot(`sidebar.workspaces.session.row.action`,{sessionId:node.id,displayTitle:row.title})]})]})]}),content:(0,react_jsx_runtime.jsx)(SessionHoverContent,{node,cwd:row.cwd===void 0?void 0:abbreviateHomePath(row.cwd,home),now,renderSlot,t}),openDelayMs:800,grouped:true,disabled:menuOpen||drag?.active===true,copyText:row.blank||row.title===``?void 0:row.title,copyLabel:t(`copy`),copiedLabel:t(`hover.copied`)})}function distinguishingPathSuffixes(workspaces){const rows=workspaces.map(workspace=>({...workspace,parts:workspace.path.split(/([\\/])/)}));const suffix=(parts,count)=>parts.slice(-(2*count-1)).join(``);const suffixes=new Map;for(const row of rows){const peers=rows.filter(other=>other!==row&&other.title===row.title);if(peers.length===0)continue;let count=1;while(2*count-1<row.parts.length&&(suffix(row.parts,count)===``||peers.some(peer=>suffix(peer.parts,count)===suffix(row.parts,count))))count++;suffixes.set(row.id,suffix(row.parts,count))}return suffixes}var WorkspacePicker_module_css_default={"disambiguated":`_G5b-a_disambiguated`,"menuStatus":`_G5b-a_menuStatus`,"modalAction":`_G5b-a_modalAction`,"modalError":`_G5b-a_modalError`,"pathSuffix":`_G5b-a_pathSuffix`,"title":`_G5b-a_title`};const ADD_WORKSPACE=`::add-workspace`;const VISIBLE_WORKSPACE_ROWS=6;function WorkspacePickFlow({t,open,anchorRef,useWorkspaces,createWorkspace,useDirectoryFlow,renderDirectoryFlow,onPick,onClose,addOnly=false,onBusyChange,side=`bottom`,selectedId}){const absentAnchor=(0,react.useRef)(null);const workspaceSnapshot=useWorkspaces(state=>state);const workspaces=workspaceSnapshot.items;const showSearch=!addOnly&&workspaces.length>1;const[query,setQuery]=(0,react.useState)(``);if((!open||!showSearch)&&query!==``)setQuery(``);const[errorOpen,setErrorOpen]=(0,react.useState)(false);const[modalError,setModalError]=(0,react.useState)(null);const[flowOpen,setFlowOpen]=(0,react.useState)(false);const[pickingFolder,setPickingFolder]=(0,react.useState)(false);const flowBusy=flowOpen||pickingFolder;(0,react.useEffect)(()=>{onBusyChange?.(flowBusy)},[flowBusy,onBusyChange]);const flowAvailable=useDirectoryFlow(occupied=>occupied);(0,react.useEffect)(()=>{if(flowOpen&&!flowAvailable)setFlowOpen(false)},[flowOpen,flowAvailable]);const addEntries=flowAvailable?[{id:ADD_WORKSPACE,label:t(`menu.addWorkspace`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconPlusOutlineRegular,{size:16}),disabled:flowBusy}]:[];const pinAdd=!addOnly&&workspaces.length>0;const defaultWorkspaceName=t(`workspace.defaultName`);const listed=(0,react.useMemo)(()=>{if(!pinAdd)return[];const rows=workspaces.map(workspace=>({id:workspace.workspaceId,title:workspaceDisplayTitle(workspace.title,defaultWorkspaceName),path:workspace.path}));const suffixes=distinguishingPathSuffixes(rows);return rows.map(row=>({...row,suffix:suffixes.get(row.id)}))},[pinAdd,workspaces,defaultWorkspaceName]);const matching=(0,react.useMemo)(()=>open&&showSearch?new TextSearchIndex(listed,({title,path})=>({fuzzy:[title],substring:[path]})):void 0,[open,showSearch,listed])?.search(query)??listed;const items=pinAdd?matching.map(({id,title,path,suffix})=>({id,label:suffix===void 0?title:(0,react_jsx_runtime.jsxs)(`span`,{className:WorkspacePicker_module_css_default.disambiguated,title:path,children:[(0,react_jsx_runtime.jsx)(`span`,{className:WorkspacePicker_module_css_default.title,children:title}),` `,(0,react_jsx_runtime.jsx)(`span`,{className:WorkspacePicker_module_css_default.pathSuffix,children:suffix})]}),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFolderCloseRegular,{size:16}),disabled:flowBusy})):addEntries;const menuIsEmpty=!pinAdd&&addEntries.length===0;const closeModal=(0,react.useCallback)(()=>{setErrorOpen(false);setModalError(null)},[]);const adoptDirectory=path=>createWorkspace({path}).then(workspace=>{setFlowOpen(false);onPick(workspace.workspaceId)}).catch(reason=>{setModalError(reason instanceof Error?reason.message:String(reason));setFlowOpen(false);setErrorOpen(true)});const openDirectoryFlow=(0,react.useCallback)(()=>{onClose();setErrorOpen(false);setModalError(null);setFlowOpen(true)},[onClose]);const listSettled=addOnly||workspaceSnapshot.phase===`ready`;const addIsTheOnlyEntry=!pinAdd&&listSettled&&addEntries.length===1;(0,react.useEffect)(()=>{if(open&&addIsTheOnlyEntry&&!flowBusy)openDirectoryFlow()},[open,addIsTheOnlyEntry,flowBusy,openDirectoryFlow]);const flowOwner={open:flowOpen,busy:pickingFolder,onPicked:path=>{setPickingFolder(true);adoptDirectory(path).finally(()=>{setPickingFolder(false)})},onCancel:()=>{setFlowOpen(false)},onError:message=>{setFlowOpen(false);setModalError(message);setErrorOpen(true)}};const handleSelect=(0,react.useCallback)(id=>{if(id===ADD_WORKSPACE){openDirectoryFlow();return}onPick(id)},[onPick,openDirectoryFlow]);return(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Menu,{open:open&&!addIsTheOnlyEntry&&!menuIsEmpty,anchor:null,items,...pinAdd?{footer:addEntries}:{},search:showSearch?{label:t(`picker.search`),value:query,onChange:setQuery,emptyMessage:t(`picker.noResults`),skipAutoFocusOnTouch:true}:void 0,maxVisibleRows:pinAdd?VISIBLE_WORKSPACE_ROWS:void 0,selectedId,onSelect:handleSelect,onClose,side,portal:true,anchorRef:anchorRef??absentAnchor}),open&&!addIsTheOnlyEntry&&!menuIsEmpty&&workspaceSnapshot.phase===`pending`&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspacePicker_module_css_default.menuStatus,role:`status`,children:t(`picker.loading`)}),renderDirectoryFlow(flowOwner),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Modal,{open:errorOpen,onClose:closeModal,closeLabel:t(`close`),title:t(`folderError.title`),footer:(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,className:WorkspacePicker_module_css_default.modalAction,onClick:closeModal,children:t(`cancel`)}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`primary`,className:WorkspacePicker_module_css_default.modalAction,disabled:!flowAvailable,onClick:openDirectoryFlow,children:t(`folderError.retry`)})]}),children:(0,react_jsx_runtime.jsx)(`div`,{className:WorkspacePicker_module_css_default.modalError,role:`alert`,children:modalError})})]})}function surfaceFlow({t,open,anchorRef,useWorkspaces,createWorkspace,useDirectoryFlow,selectedId,onPick,onClose},renderDirectoryFlow){return(0,react_jsx_runtime.jsx)(WorkspacePickFlow,{t,open,anchorRef,useWorkspaces,createWorkspace,useDirectoryFlow,renderDirectoryFlow,selectedId,onPick,onClose})}function WorkspacePicker(props){const{renderSlot}=props;return surfaceFlow(props,owner=>renderSlot(`conversation.hero.workspace.directoryFlow`,owner))}function WorkspacePickerFactory(props){const{renderSlot}=props;return surfaceFlow(props,owner=>renderSlot(`workspace.picker.directoryFlow`,owner))}const EXPAND_SLIDE_MS=300;const SEARCH_DEBOUNCE_MS=250;const SEARCH_QUERY_MAX_CODE_UNITS=500;const SESSION_WATERMARK_BASE=5;const SESSION_WATERMARK_AUTO_MAX=50;function watermarkRows(sessions,watermark){let count=0;const rows=sessions.filter(session=>{if(session.blank)return true;count+=1;return count<=watermark});return{rows,hiddenCount:sessions.length-rows.length}}function requiredWatermark(sessions,current,revealSessionId){let index=0;let required=0;for(const session of sessions){if(session.blank)continue;index+=1;if(index<=SESSION_WATERMARK_AUTO_MAX&&(session.running||session.runningSubagentCount>0||session.pendingInteraction!==void 0||session.completed||session.id===current)||session.id===revealSessionId)required=index}return required}function raiseWatermarks(marks,required){let raised=marks;for(const[key,watermark]of required)if(watermark>(raised[key]??SESSION_WATERMARK_BASE))raised={...raised,[key]:watermark};return raised}function sanitizeSearchQuery(value){const withoutNul=value.replaceAll(`\0`,``);if(withoutNul.length<=SEARCH_QUERY_MAX_CODE_UNITS)return withoutNul;let end=SEARCH_QUERY_MAX_CODE_UNITS;const last=withoutNul.charCodeAt(end-1);const next=withoutNul.charCodeAt(end);if(last>=55296&&last<=56319&&next>=56320&&next<=57343)end--;return withoutNul.slice(0,end)}function useNativeDragAcceptance(active){(0,react.useEffect)(()=>{if(!active)return;const acceptDrag=event=>{event.preventDefault();if(event.dataTransfer!==null)event.dataTransfer.dropEffect=`move`};const acceptDrop=event=>{event.preventDefault()};document.addEventListener(`dragover`,acceptDrag);document.addEventListener(`drop`,acceptDrop);return()=>{document.removeEventListener(`dragover`,acceptDrag);document.removeEventListener(`drop`,acceptDrop)}},[active])}function ViewOptionsMenu({groupBy,orderBy,archivedFilter,onGroupPick,onOrderPick,onArchivedFilterPick,t}){const[open,setOpen]=(0,react.useState)(false);const closeOptions=(0,react.useCallback)(()=>{setOpen(false)},[]);const selectOption=(0,react.useCallback)(id=>{if(id===`workspace`||id===`workspace-tree`||id===`flat`)onGroupPick(id);else if(id===`manual`||id===`updated`)onOrderPick(id);else if(id===`hide-archived`)onArchivedFilterPick(`default`);else if(id===`show-archived`)onArchivedFilterPick(`show`);else if(id===`only-archived`)onArchivedFilterPick(`only`);setOpen(false)},[onArchivedFilterPick,onGroupPick,onOrderPick]);return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Menu,{open,onClose:closeOptions,items:[{type:`label`,id:`group-by`,text:t(`groupBy.label`)},{id:`workspace`,label:t(`groupBy.workspace`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFolderCloseRegular,{})},{id:`workspace-tree`,label:t(`groupBy.workspaceTree`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconWorkspaceTreeOutlineRegular,{})},{id:`flat`,label:t(`groupBy.flat`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFlatListOutlineRegular,{})},{type:`separator`,id:`order-by-separator`},{type:`label`,id:`order-by`,text:t(`orderBy.label`)},{id:`manual`,label:t(`orderBy.manual`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconChevronsUpDownOutlineRegular,{})},{id:`updated`,label:t(`orderBy.updated`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconClockOutlineRegular,{})},{type:`separator`,id:`archived-filter-separator`},{type:`label`,id:`filter-by`,text:t(`filterBy.label`)},{id:`hide-archived`,label:t(`viewOptions.hideArchived`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveOffOutlineRegular,{})},{id:`show-archived`,label:t(`viewOptions.showArchived`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconQueueOutlineRegular,{})},{id:`only-archived`,label:t(`viewOptions.onlyArchived`),icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveCheckOutlineRegular,{})}],selectedIds:[groupBy,orderBy,{default:`hide-archived`,show:`show-archived`,only:`only-archived`}[archivedFilter]],onSelect:selectOption,align:`end`,dense:true,listClassName:WorkspaceBrowser_module_css_default.viewOptionsMenu,portal:true,anchor:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`viewOptions.label`),side:`bottom`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:clsx(WorkspaceBrowser_module_css_default.iconButton,WorkspaceBrowser_module_css_default.wide),"aria-label":t(`viewOptions.label`),onClick:()=>{setOpen(v=>!v)},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconSlidersTwoOutlineRegular,{})})})})}function sessionDragOrder(order,rows,drag,over){const source=rows.find(row=>row.id===drag.sessionId);const target=rows.find(row=>row.id===over.id);if(source===void 0||target===void 0||source.blank||source.pinned!==drag.pinned||target.pinned!==drag.pinned||source.id===target.id||!order.includes(source.id))return;const section=rows.filter(row=>row.pinned===drag.pinned);const sourceIndex=section.findIndex(row=>row.id===source.id);if(section.filter(row=>row.id!==source.id).findIndex(row=>row.id===target.id)+(over.half===`after`?1:0)===sourceIndex)return;const next=order.filter(id=>id!==source.id);const targetIndex=next.indexOf(target.id);if(targetIndex===-1)return;next.splice(targetIndex+(over.half===`after`?1:0),0,source.id);return pinCurrentBlank(next,rows.find(row=>row.blank)?.id)}function workspaceGroupHalf(e){const rect=e.currentTarget.getBoundingClientRect();return e.clientY<rect.top+rect.height/2?`before`:`after`}function EmptySessions({rowState,onLeaveArchivedOnly,t}){const archivedOnly=rowState.archivedFilter===`only`;return(0,react_jsx_runtime.jsxs)(`div`,{className:WorkspaceBrowser_module_css_default.emptyState,"data-row-key":`empty`,children:[archivedOnly?(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveOutlineRegular,{size:24}):(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconQueueOutlineRegular,{size:24}),(0,react_jsx_runtime.jsx)(`div`,{children:archivedOnly?t(`empty.noneArchived`):t(`empty.none`)}),archivedOnly&&(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:WorkspaceBrowser_module_css_default.emptyAction,onClick:onLeaveArchivedOnly,children:t(`empty.viewOthers`)})]})}function withinGroupOf(parents,key,root){for(let owner=key;owner!==void 0;owner=parents.get(owner))if(owner===root)return true;return false}function GroupProjectRow({group,parents,dropWatermarks,setGroupExpanded,startSession,...rest}){const toggle=(0,react.useCallback)(()=>{if(group.expanded)dropWatermarks(key=>withinGroupOf(parents,key,group.key));setGroupExpanded(group.key,!group.expanded)},[dropWatermarks,group.expanded,group.key,parents,setGroupExpanded]);const create=(0,react.useCallback)(workspaceId=>{setGroupExpanded(group.key,true);startSession(workspaceId)},[group.key,setGroupExpanded,startSession]);return(0,react_jsx_runtime.jsx)(ProjectRowItem,{...rest,group,onToggle:toggle,onCreate:create})}
+		// ==================== dsh-worktree-panel augmentation ====================
+		/** 会话行两态折叠的私有实现。0.2.0 的官方 bundle 里有模块内 collapsedSessionRows
+		 *  和 COLLAPSED_SESSION_LIMIT；0.2.1 把它们改名成 watermarkRows / 内联掉，注入代码
+		 *  若继续引用旧名，侧栏 slot 会直接 ReferenceError 崩掉（整个工作区列表消失）。
+		 *  自带一份等价实现，别依赖官方的私有符号。 */
+		const COLLAPSED_SESSION_LIMIT = 5;
+		/** 「最近会话」tab 里展示的条数（超出靠列表滚动）；更多会话仍走官方搜索。 */
+		const WTP_RECENT_PAGE = 30;
+		/** Chrome 风格分组色：宿主文件里存 key，渲染时映射成十六进制。 */
+		const WTP_GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"];
+		const WTP_GROUP_HEX = {
+			grey: "#9aa0a6",
+			blue: "#1a73e8",
+			red: "#d93025",
+			yellow: "#f9ab00",
+			green: "#1e8e3e",
+			pink: "#d01884",
+			purple: "#9334e6",
+			cyan: "#007b83"
+		};
+		function __wtpGroupHex(color) {
+			return WTP_GROUP_HEX[color] || WTP_GROUP_HEX.blue;
+		}
+		/** SessionTree 向下暴露分组数据/动作；官方会话行里注入的标签按钮消费它。 */
+		const __wtpGroupCtx = (0, react.createContext)(null);
+		/** apply() 把官方 UiWorkspaceService 挂到这里，供行内 pin/unpin 复用（patch 4d）。 */
+		var __wtpWorkspaceService = null;
+		function collapsedSessionRows(sessions, limit) {
+			const keep = limit === void 0 ? COLLAPSED_SESSION_LIMIT : limit;
+			const rows = [];
+			let count = 0;
+			for (const session of sessions) {
+				if (session.blank) {
+					rows.push(session);
+					continue;
+				}
+				count += 1;
+				if (count <= keep) rows.push(session);
+			}
+			return {
+				rows,
+				hiddenCount: sessions.length - rows.length
+			};
+		}
+		var __wtpCssDone = false;
+		/** 后端 worktreeRoot 取值 → 模式名："" = project，@sibling = sibling，绝对路径 = global。
+		 *  集中到 HELPERS 块，避免配置对话框与通用设置行各写一份且哨兵常量不一致。 */
+		var __wtpSiblingSentinel = "@sibling";
+		function __wtpModeOfRoot(root) {
+			var v = typeof root === "string" ? root.trim() : "";
+			if (v.toLowerCase() === __wtpSiblingSentinel) return "sibling";
+			return v === "" ? "project" : "global";
+		}
+		function __wtpEnsureCss() {
+			if (__wtpCssDone || typeof document === "undefined") return;
+			__wtpCssDone = true;
+			if (document.querySelector("style[data-dsh-wtp]") !== null) return;
+			var tag = document.createElement("style");
+			tag.dataset.dshWtp = "";
+			tag.textContent = [
+				".dsh-wtp-worktree-row{display:flex;align-items:center;gap:6px;margin-left:14px;padding:0 8px;height:26px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--dsw-alias-label-primary,#222831);line-height:1}",
+				".dsh-wtp-worktree-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-branch-icon{flex:none;width:12px;height:12px;color:var(--dsw-alias-label-tertiary,#8a919e);fill:currentColor;transition:transform .16s cubic-bezier(.4,0,.2,1),color .16s ease}",
+				".dsh-wtp-branch-icon-open{transform:rotate(90deg)}",
+				".dsh-wtp-worktree-row:hover .dsh-wtp-branch-icon{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-worktree-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}",
+				".dsh-wtp-worktree-name-main{font-weight:650}",
+				".dsh-wtp-row-actions{display:none;align-items:center;gap:2px;flex:none;margin-left:auto}",
+				".dsh-wtp-worktree-row:hover .dsh-wtp-row-actions{display:inline-flex}",
+				".dsh-wtp-dot{flex:none;width:7px;height:7px;border-radius:50%}",
+				".dsh-wtp-dot-dirty{background:#f5a623}",
+				".dsh-wtp-dot-clean{background:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:none;background:transparent;border-radius:50%;color:var(--dsw-alias-label-secondary,#5f6672);cursor:pointer;font-size:12px;line-height:1}",
+				".dsh-wtp-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.16));color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-icon-btn-danger:hover{background:rgba(214,69,69,.12);color:#d64545}",
+				// 侧栏视图切换：最近会话 / 置顶 / 工作区 三个文字 tab（下划线高亮），各自占满列表高度。
+				".dsh-wtp-tabs{display:flex;flex:none;gap:12px;margin:0 8px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.14))}",
+				".dsh-wtp-tab{position:relative;height:30px;padding:0 2px;border:none;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12.5px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer}",
+				".dsh-wtp-tab:hover{color:var(--dsw-alias-label-secondary,#5f6672)}",
+				".dsh-wtp-tab-active{color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-tab-active:after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				// 「临时会话」常驻入口：一条虚线动作行，压在列表顶部（不随列表滚动）。
+				".dsh-wtp-quick-session{display:flex;align-items:center;gap:7px;flex:none;box-sizing:border-box;width:calc(100% - 16px);height:30px;margin:6px 8px 2px;padding:0 9px;border:1px dashed var(--dsw-alias-border-l2,rgba(127,127,127,.32));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#5f6672);font-size:12.5px;font-weight:500;line-height:1;text-align:left;cursor:pointer;transition:border-color .12s ease,color .12s ease,background-color .12s ease}",
+				".dsh-wtp-quick-session>svg{flex:none}",
+				".dsh-wtp-quick-session:hover{border-color:var(--dsw-alias-state-business-primary,#2f7cf6);color:var(--dsw-alias-state-business-primary,#2f7cf6);background:rgba(47,124,246,.06)}",
+				".dsh-wtp-quick-session-label{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-quick-session-hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-quick-session:hover .dsh-wtp-quick-session-hint{color:inherit}",
+				".dsh-wtp-quick-session-missing{opacity:.55;cursor:default}",
+				".dsh-wtp-quick-session-missing:hover{border-color:var(--dsw-alias-border-l2,rgba(127,127,127,.32));color:var(--dsw-alias-label-secondary,#5f6672);background:transparent}",
+				".dsh-wtp-recent{padding:4px 6px}",
+				".dsh-wtp-recent-list{display:flex;flex-direction:column;gap:1px}",
+				".dsh-wtp-recent-row{position:relative;display:flex;align-items:flex-start;gap:4px;box-sizing:border-box;width:100%;padding:3px 4px;border-radius:8px;background:var(--dsh-wtp-group-tint,transparent);color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-recent-actions{position:absolute;top:3px;right:2px;display:flex;align-items:center;gap:2px;padding-left:12px;opacity:0;pointer-events:none;transition:opacity .12s ease;background:linear-gradient(90deg,transparent,var(--dsw-specific-sidebar-fill,#1f1f1f) 12px)}",
+				".dsh-wtp-recent-row:hover .dsh-wtp-recent-actions,.dsh-wtp-recent-actions:focus-within,.dsh-wtp-menu-open .dsh-wtp-recent-actions{opacity:1;pointer-events:auto}",
+				".dsh-wtp-recent-row:hover .dsh-wtp-recent-time,.dsh-wtp-menu-open .dsh-wtp-recent-time{visibility:hidden}",
+				".dsh-wtp-recent-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-recent-row-current{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-recent-bar{flex:none;align-self:stretch;width:3px;min-height:14px;border-radius:2px}",
+				".dsh-wtp-recent-section-head{display:flex;align-items:center;gap:4px;padding:3px 6px 2px;font-size:10.5px;line-height:14px;font-weight:600;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-recent-section-head>svg{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-recent-sep{height:1px;margin:5px 6px;background:var(--dsw-alias-border-l2,rgba(127,127,127,.16))}",
+				".dsh-wtp-recent-more{display:block;width:100%;box-sizing:border-box;margin-top:2px;padding:6px 8px;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12px;line-height:16px;text-align:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}",
+				".dsh-wtp-recent-more:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-secondary,#5f6672)}",
+				".dsh-wtp-recent-main{display:flex;align-items:flex-start;gap:6px;flex:1;min-width:0;padding:0;border:none;background:transparent;color:inherit;text-align:left;cursor:pointer}",
+				".dsh-wtp-recent-anchor{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:20px;box-sizing:border-box;padding:0;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);cursor:pointer;transition:opacity .12s ease,color .12s ease,background-color .12s ease}",
+				".dsh-wtp-recent-anchor:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-recent-anchor.dsh-wtp-pin-on{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-recent-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px}",
+				".dsh-wtp-recent-text{flex:1;min-width:0;display:flex;flex-direction:column}",
+				".dsh-wtp-recent-title-row{display:flex;align-items:center;gap:4px;min-width:0}",
+				".dsh-wtp-recent-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px}",
+				".dsh-wtp-recent-pin{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-recent-context-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:1px;min-width:0;font-size:12px;line-height:16px}",
+				".dsh-wtp-recent-group{flex:0 1 auto;display:inline-flex;align-items:center;gap:4px;max-width:100%;height:14px;padding:0 6px;border-radius:7px;box-sizing:border-box}",
+				".dsh-wtp-recent-group-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;line-height:14px;color:var(--dsw-alias-label-secondary,#5f6672)}",
+				".dsh-wtp-recent-context{display:inline-flex;align-items:center;gap:3px;flex:0 1 auto;min-width:0;font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-recent-context>svg{flex:none}",
+				".dsh-wtp-recent-context-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-recent-branch{display:flex;align-items:center;gap:4px;min-width:0;font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-recent-branch .dsh-wtp-branch-icon{width:11px;height:11px}",
+				".dsh-wtp-recent-branch-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-recent-time{flex:none;font-size:10px;line-height:20px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-recent-empty{color:var(--dsw-alias-label-tertiary,#8a919e);padding:4px 8px;font-size:12px;line-height:18px}",
+				// 会话分组（Chrome tab group 风格）：彩色圆点 + 染色标题 + 可折叠。
+				".dsh-wtp-groups{display:flex;flex-direction:column;gap:6px;padding:6px 6px 10px}",
+				".dsh-wtp-groups-bar{display:flex;justify-content:flex-end;padding:0 2px}",
+				".dsh-wtp-groups-new{border:none;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:11.5px;line-height:16px;padding:3px 8px;border-radius:6px;cursor:pointer;white-space:nowrap}",
+				".dsh-wtp-groups-new:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-group-section{border:1px solid transparent;border-radius:10px;padding:2px 0 4px}",
+				".dsh-wtp-group-head{display:flex;align-items:center;gap:4px;padding:1px 4px}",
+				".dsh-wtp-group-toggle{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:3px 2px;border:none;background:transparent;color:var(--dsw-alias-label-primary,#222831);font-size:12px;font-weight:600;line-height:16px;cursor:pointer;text-align:left}",
+				".dsh-wtp-gdot{flex:none;width:8px;height:8px;border-radius:50%}",
+				".dsh-wtp-group-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-group-count{flex:none;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:10.5px;font-weight:400}",
+				".dsh-wtp-group-edit{width:22px;height:22px;opacity:.55}",
+				".dsh-wtp-group-head:hover .dsh-wtp-group-edit{opacity:1}",
+				".dsh-wtp-group-empty{color:var(--dsw-alias-label-tertiary,#8a919e);padding:2px 8px 4px 18px;font-size:11.5px;line-height:16px}",
+				".dsh-wtp-group-input{box-sizing:border-box;width:100%;height:32px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.25));border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary,#222831);padding:0 10px;font-size:13px;outline:none}",
+				".dsh-wtp-group-input:focus{border-color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-color-row{display:flex;gap:8px;margin:12px 0 4px}",
+				".dsh-wtp-color-swatch{width:20px;height:20px;border-radius:50%;border:none;padding:0;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,.12)}",
+				".dsh-wtp-color-swatch-active{box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1,#fff),0 0 0 4px var(--dsw-alias-label-secondary,#5f6672)}",
+				".dsh-wtp-group-delete{color:#d64545}",
+				".dsh-wtp-groups-empty{color:var(--dsw-alias-label-tertiary,#8a919e);padding:6px 8px;font-size:12px;line-height:18px}",
+				".dsh-wtp-groups-hint{color:var(--dsw-alias-label-tertiary,#8a919e);font-size:11px;line-height:16px;padding:0 2px}",
+				// 从最近会话跳转过来时，短暂高亮目标会话行和它所在的 worktree 行。
+				"@keyframes dsh-wtp-reveal{0%{background-color:rgba(47,124,246,.32)}70%{background-color:rgba(47,124,246,.14)}100%{background-color:transparent}}",
+				".dsh-wtp-revealed{animation:dsh-wtp-reveal 1.3s cubic-bezier(.2,.8,.3,1)}",
+				".dsh-wtp-dialog-overlay{position:fixed;inset:0;background:rgba(15,20,30,.34);backdrop-filter:blur(2px);z-index:1200;display:flex;align-items:center;justify-content:center}",
+				".dsh-wtp-dialog{box-sizing:border-box;width:min(380px,calc(100vw - 48px));max-height:78vh;overflow-y:auto;background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid rgba(0,0,0,.08);border-radius:14px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);color:var(--dsw-alias-label-primary,#222831);animation:dsh-wtp-dialog-in .16s cubic-bezier(.2,.8,.3,1)}",
+				"@keyframes dsh-wtp-dialog-in{from{opacity:0;transform:scale(.96) translateY(8px)}to{opacity:1;transform:none}}",
+				".dsh-wtp-dialog-title{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;margin-bottom:12px;color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-dialog-title-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-spinner{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2,rgba(0,0,0,.15));border-top-color:var(--dsw-alias-state-business-primary,#2f7cf6);animation:dsh-wtp-spin .7s linear infinite;display:inline-block}",
+				"@keyframes dsh-wtp-spin{to{transform:rotate(360deg)}}",
+				".dsh-wtp-disabled{opacity:.5;pointer-events:none}",
+				".dsh-wtp-dirty-warn{font-size:11px;line-height:1.5;color:#b8791a;background:rgba(245,166,35,.12);border-radius:6px;padding:6px 10px;margin:4px 0 10px}",
+				".dsh-wtp-dialog-action-desc{display:block;font-size:11px;line-height:1.5;font-weight:400;color:var(--dsw-alias-label-tertiary,#8a919e);margin-top:3px}",
+				".dsh-wtp-btn-primary:disabled{background:var(--dsw-alias-fill-l2,#e5e7eb);color:var(--dsw-alias-label-tertiary,#9aa0a6);cursor:not-allowed}",
+				".dsh-wtp-dialog-action:disabled{opacity:.5;cursor:default}",
+				".dsh-wtp-dialog .dsh-wtp-error{padding:0 0 4px;margin-bottom:8px}",
+				".dsh-wtp-dialog-section{font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary,#8a919e);margin:4px 0 10px}",
+				".dsh-wtp-dialog-actions-col{display:flex;flex-direction:column;gap:10px}",
+				".dsh-wtp-dialog-action{width:100%;text-align:left;padding:9px 12px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary,#222831);font-size:12.5px;line-height:1.4;cursor:pointer}",
+				".dsh-wtp-dialog-action:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-dialog-action-title{display:block;font-size:12.5px;font-weight:600;line-height:1.4}",
+				".dsh-wtp-dialog-action-primary{width:100%;text-align:left;padding:10px 12px;border:1px solid transparent;border-radius:10px;background:var(--dsw-alias-state-business-primary,#2f7cf6);color:#fff;font-size:12.5px;line-height:1.4;cursor:pointer;display:flex;flex-direction:column;gap:3px}",
+				".dsh-wtp-dialog-action-primary:hover{background:var(--dsw-alias-state-business-hover,#245ec4)}",
+				".dsh-wtp-dialog-action-primary:disabled{opacity:.6;cursor:default}",
+				".dsh-wtp-dialog-action-primary .dsh-wtp-dialog-action-desc{color:rgba(255,255,255,.82)}",
+				".dsh-wtp-btn-primary{flex:none;height:30px;padding:0 16px;border:none;border-radius:8px;background:var(--dsw-alias-state-business-primary,#2f7cf6);color:#fff;font-size:12.5px;font-weight:500;line-height:1;cursor:pointer}",
+				".dsh-wtp-btn-primary:hover{background:var(--dsw-alias-state-business-hover,#245ec4)}",
+				".dsh-wtp-btn-primary:disabled:hover{background:var(--dsw-alias-fill-l2,#e5e7eb)}",
+				".dsh-wtp-btn-ghost{flex:none;height:30px;padding:0 14px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.14));border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary,#222831);font-size:12.5px;font-weight:500;line-height:1;cursor:pointer}",
+				".dsh-wtp-btn-ghost:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-pill{flex:none;font-size:11px;font-weight:500;padding:1px 7px;border-radius:8px;background:var(--dsw-alias-fill-l2,rgba(127,127,127,.16));color:var(--dsw-alias-label-secondary,#5f6672);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-pill-btn{border:1px solid transparent;cursor:pointer;transition:border-color .15s ease,color .15s ease,background .15s ease}",
+				".dsh-wtp-pill-btn:hover{border-color:var(--dsw-alias-state-business-primary,#2f7cf6);color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-select-box{width:100%;box-sizing:border-box;height:32px;padding:0 28px 0 10px;cursor:pointer;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--dsw-alias-label-secondary,#5f6672) 50%),linear-gradient(135deg,var(--dsw-alias-label-secondary,#5f6672) 50%,transparent 50%);background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}",
+				".dsh-wtp-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;flex-wrap:wrap}",
+				".dsh-wtp-branch-item-current{cursor:default;opacity:.85}",
+				".dsh-wtp-status{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-status-dirty{color:#d98a1d}",
+				".dsh-wtp-status-clean{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-nested{margin-left:18px;padding-left:8px;border-left:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));animation:dsh-wtp-nested-in .14s ease}",
+				"@keyframes dsh-wtp-nested-in{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}",
+				".dsh-wtp-picker-row{display:flex;align-items:center;gap:6px;margin-left:14px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
+				".dsh-wtp-picker-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-picker-open{margin-left:14px;padding:2px 8px 8px}",
+				".dsh-wtp-branch-list{max-height:224px;overflow-y:auto;margin:0 -4px 2px;padding-right:2px}",
+				".dsh-wtp-branch-item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;font-size:12.5px;color:var(--dsw-alias-label-primary,#222831);cursor:pointer;transition:background .12s ease}",
+				".dsh-wtp-branch-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}",
+				".dsh-wtp-branch-item-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+				".dsh-wtp-tag{flex:none;font-size:10.5px;font-weight:500;padding:1px 7px;border-radius:999px;border:1px solid var(--dsw-alias-state-business-primary,#2f7cf6);color:var(--dsw-alias-state-business-primary,#2f7cf6);white-space:nowrap}",
+				".dsh-wtp-branch-plus{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;color:var(--dsw-alias-label-secondary,#5f6672);font-size:14px;line-height:1;transition:background .12s ease,color .12s ease}",
+				".dsh-wtp-branch-item:hover .dsh-wtp-branch-plus{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.18));color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-dialog-divider{border-top:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));margin:16px 0 14px}",
+				".dsh-wtp-newbranch-row{display:flex;align-items:center;gap:8px}",
+				".dsh-wtp-empty{padding:18px 6px;text-align:center;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12px;line-height:1.6}",
+				".dsh-wtp-input{display:block;width:100%;box-sizing:border-box;height:32px;background:var(--dsw-alias-bg-layer-1,#f3f4f6);border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));color:var(--dsw-alias-label-primary,#222831);border-radius:8px;padding:0 10px;font-size:12.5px;outline:none}",
+				".dsh-wtp-input:focus{border-color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-btn-block{width:100%;justify-content:center;margin-top:12px}",
+				".dsh-wtp-error{color:var(--dsw-alias-state-error-primary,#d64545);font-size:11.5px;padding:4px 8px 0 22px;white-space:pre-wrap}",
+				".dsh-wtp-config-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08))}",
+				".dsh-wtp-config-loc{font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+				".dsh-wtp-config-gear{border:none;background:none;cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;border-radius:6px;color:var(--dsw-alias-label-tertiary,#8a919e);flex:none}",
+				".dsh-wtp-config-gear:hover{color:var(--dsw-alias-label-primary,#222831);background:var(--dsw-alias-bg-layer-1,#f3f4f6)}",
+				".dsh-wtp-config-desc{margin-top:10px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);line-height:1.6}",
+				".dsh-wtp-settings-row{padding:16px 0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));display:flex;flex-direction:column;gap:10px}",
+				".dsh-wtp-plugin-config{display:flex;flex-direction:column;min-width:0}",
+				".dsh-wtp-plugin-config .dsh-wtp-settings-row:last-child{border-bottom:0}",
+				".dsh-wtp-settings-title{color:var(--dsw-alias-label-primary,#222831);font-size:14px;line-height:22px}",
+				".dsh-wtp-settings-radio{display:flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0}",
+				".dsh-wtp-settings-radio input[type=radio]{accent-color:var(--dsw-alias-state-business-primary,#2f7cf6);margin:0}",
+				".dsh-wtp-settings-radio-label{font-size:13px;color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-settings-radio-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);margin-left:2px}",
+				".dsh-wtp-settings-path{margin-top:2px;margin-left:22px;max-width:420px}",
+				".dsh-wtp-settings-saving{font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);margin-top:2px;margin-left:22px}",
+				".dsh-wtp-migrate-box{margin-top:4px;padding:12px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));border-radius:8px;background:var(--dsw-alias-bg-layer-1,#f3f4f6)}",
+				".dsh-wtp-migrate-title{font-size:12.5px;color:var(--dsw-alias-label-primary,#222831);font-weight:500;margin-bottom:8px}",
+				".dsh-wtp-migrate-list{list-style:none;margin:0;padding:0;max-height:180px;overflow-y:auto}",
+				".dsh-wtp-migrate-item{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:4px 0;font-size:12px;line-height:1.5}",
+				".dsh-wtp-migrate-item:not(:last-child){border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.05))}",
+				".dsh-wtp-migrate-item-name{color:var(--dsw-alias-label-primary,#222831);font-weight:500;flex:none}",
+				".dsh-wtp-migrate-item-path{color:var(--dsw-alias-label-tertiary,#8a919e);text-align:right;word-break:break-all;min-width:0}",
+				".dsh-wtp-migrate-item-skip .dsh-wtp-migrate-item-path{color:var(--dsw-alias-state-warning-primary,#d97706)}",
+				".dsh-wtp-migrate-done{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:12px;color:var(--dsw-alias-label-primary,#222831)}",
+				".dsh-wtp-settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}"
+			].join("\n");
+			document.head.appendChild(tag);
+		}
+		function __wtpApi() {
+			var prefix = "/api/dsh-worktree";
+			// 非 2xx 一律抛错（否则 404 等会被当成成功、静默失败）。
+			var jsonOrThrow = (r) => r.json().then((d) => {
+				if (!r.ok) throw new Error(d.error || d.message || ("HTTP " + r.status));
+				return d;
+			}).catch((e) => { throw e; });
+			var post = (path, body) => fetch(prefix + path, {
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body ?? {})
+			}).then(jsonOrThrow);
+			return {
+				tree: () => fetch(prefix + "/tree", { credentials: "same-origin" }).then(jsonOrThrow),
+				groups: () => fetch(prefix + "/groups", { credentials: "same-origin" }).then(jsonOrThrow),
+				mutateGroups: (body) => post("/groups", body),
+				addRepo: (path) => post("/repos", { path }),
+				initRepo: (path) => post("/repos/init", { path }),
+				createWorktree: (repo, branch) => post("/worktrees", { repo, branch }),
+				removeWorktree: (repo, branch) => post("/worktrees/remove", { repo, branch }),
+				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
+				switchMain: (repo, branch, create) => post("/worktrees/switch", { repo, branch, create: create === true }),
+				getConfig: () => fetch(prefix + "/config", { credentials: "same-origin" }).then(jsonOrThrow),
+				setConfig: (worktreeRoot) => post("/config", { worktreeRoot }),
+				setWorktreeTaskMode: (worktreeTaskMode) => post("/config", { worktreeTaskMode }),
+				migrate: (body) => post("/migrate", body)
+			};
+		}
+		/** Worktree topology + actions state for the browser tree. */
+		function __wtpUseTopology() {
+			__wtpEnsureCss();
+			var api = (0, react.useMemo)(() => __wtpApi(), []);
+			// Test seam (browser never sets it): SSR/render tests seed the initial tree.
+			var initialTree = typeof window !== "undefined" && window.__wtpInitialTree ? window.__wtpInitialTree : null;
+			var [tree, setTree] = (0, react.useState)(initialTree ? { repos: initialTree.repos || [], workspaces: initialTree.workspaces || [] } : { repos: [], workspaces: [] });
+			var [config, setConfigState] = (0, react.useState)({ worktreeRoot: "" });
+			var [actionError, setActionError] = (0, react.useState)(null);
+			var [branchPickerOpen, setBranchPickerOpen] = (0, react.useState)(null);
+			var [newBranch, setNewBranch] = (0, react.useState)("");
+			var [dialog, setDialog] = (0, react.useState)(null);
+			// 会话分组：宿主文件持久化（worktree-panel-groups.json）。
+			var [groups, setGroups] = (0, react.useState)([]);
+			var [groupsReady, setGroupsReady] = (0, react.useState)(true);
+			// 防抖 + 在途守卫：避免一次操作触发多个 /tree 拉取造成闪烁。
+			var loadingRef = (0, react.useRef)(false);
+			var debounceRef = (0, react.useRef)(null);
+			var reload = (0, react.useCallback)(() => {
+				if (loadingRef.current) return;
+				loadingRef.current = true;
+				api.tree().then((t) => {
+					setTree(t || { repos: [], workspaces: [] });
+					setConfigState({ worktreeRoot: t && typeof t.worktreeRoot === "string" ? t.worktreeRoot : "" });
+					setActionError(null);
+				}).catch((e) => {
+					setActionError(String((e && e.message) || e));
+				}).finally(() => {
+					loadingRef.current = false;
+				});
+			}, [api]);
+			var reloadDebounced = (0, react.useCallback)(() => {
+				if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+				debounceRef.current = window.setTimeout(() => { debounceRef.current = null; reload(); }, 250);
+			}, [reload]);
+			(0, react.useEffect)(() => { reload(); }, [reload]);
+			var reloadGroups = (0, react.useCallback)(() => {
+				api.groups().then((r) => {
+					setGroups(r && Array.isArray(r.groups) ? r.groups : []);
+					setGroupsReady(true);
+				}).catch(() => {
+					// 宿主还没重启、没有 /groups 路由时降级为「不可用」提示。
+					setGroupsReady(false);
+				});
+			}, [api]);
+			(0, react.useEffect)(() => { reloadGroups(); }, [reloadGroups]);
+			var mutateGroups = (0, react.useCallback)((body) => api.mutateGroups(body).then((r) => {
+				if (r && Array.isArray(r.groups)) setGroups(r.groups);
+				setGroupsReady(true);
+				setActionError(null);
+				return r;
+			}).catch((e) => {
+				setActionError(String((e && e.message) || e));
+				throw e;
+			}), [api]);
+			return { api, tree, setTree, reload, reloadDebounced, actionError, setActionError, branchPickerOpen, setBranchPickerOpen, newBranch, setNewBranch, dialog, setDialog, config, groups, groupsReady, reloadGroups, mutateGroups };
+		}
+		/** Worktree 状态小圆点（默认隐藏，悬停浮现）。 */
+		function __wtpStatus({ dirty, t }) {
+			if (dirty == null) return null;
+			return (0, react_jsx_runtime.jsx)("span", {
+				className: "dsh-wtp-dot" + (dirty > 0 ? " dsh-wtp-dot-dirty" : " dsh-wtp-dot-clean"),
+				title: dirty > 0 ? t("wtp.dirty") : t("wtp.clean")
+			});
+		}
+		/** 最近会话的一行：点正文 = 打开会话；右侧定位按钮 = 展开并滚动到它在侧栏里的位置。
+		 *  归属分成「项目(工作区)」和「worktree 分支」两行，避免合成一行后被截断看不清。 */
+		function __wtpRecentRow({ node, context, currentId, now, onOpen, onReveal, onAssign, onAssignNew, groups, groupsReady, showGroup, renderSlot, renderFactorySlot, t }) {
+			const statuses = sessionStatuses(node, t);
+			const label = displayTitle(node, t);
+			const project = context == null ? t("group.ungrouped") : context.project;
+			const worktree = context == null ? void 0 : context.worktree;
+			const title = worktree == null ? label + "\n" + project : label + "\n" + project + "\n" + worktree;
+			const groupList = Array.isArray(groups) ? groups : [];
+			const currentGroup = groupList.find((group) => group.sessionIds.includes(node.id));
+			const [menuOpen, setMenuOpen] = (0, react.useState)(false);
+			const [sessionMenuOpen, setSessionMenuOpen] = (0, react.useState)(false);
+			const sessionMenuState = (0, react.useMemo)(() => [sessionMenuOpen, setSessionMenuOpen], [sessionMenuOpen]);
+			const anyMenuOpen = menuOpen || sessionMenuOpen;
+			const menuItems = [];
+			for (const group of groupList) menuItems.push({
+				id: group.id,
+				label: group.name,
+				icon: (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-gdot", style: { backgroundColor: __wtpGroupHex(group.color) } })
+			});
+			if (groupList.length > 0) menuItems.push({ type: "separator", id: "sep" });
+			menuItems.push({ id: "__new", label: t("wtp.newGroup") });
+			if (currentGroup !== void 0) menuItems.push({ id: "__remove", label: t("wtp.removeFromGroup") });
+			const pickGroup = (id) => {
+				setMenuOpen(false);
+				if (id === "__new") onAssignNew(node.id);
+				else if (id === "__remove") onAssign(node.id, null);
+				else onAssign(node.id, id);
+			};
+			// 行内 pin/unpin：复用官方 UiWorkspaceService（apply 时挂到 __wtpWorkspaceService）。
+			const pinnedNow = node.pinned === true;
+			const togglePin = (event) => {
+				event.stopPropagation();
+				const service = __wtpWorkspaceService;
+				if (service === null) return;
+				(pinnedNow ? service.unpinSession(node.id) : service.pinSession(node.id)).catch(() => {});
+			};
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: "dsh-wtp-recent-row" + (node.id === currentId ? " dsh-wtp-recent-row-current" : "") + (anyMenuOpen ? " dsh-wtp-menu-open" : ""),
+				"data-session-id": node.id,
+				style: showGroup !== false && currentGroup !== void 0 ? { "--dsh-wtp-group-tint": __wtpGroupHex(currentGroup.color) + "14" } : void 0,
+				children: [
+					(0, react_jsx_runtime.jsx)("span", {
+						className: "dsh-wtp-recent-bar",
+						style: { backgroundColor: showGroup !== false && currentGroup !== void 0 ? __wtpGroupHex(currentGroup.color) : "transparent" },
+						"aria-hidden": "true"
+					}),
+					(0, react_jsx_runtime.jsxs)("button", {
+						type: "button",
+						className: "dsh-wtp-recent-main",
+						title,
+						onClick: () => onOpen(node.id),
+						children: [
+							(0, react_jsx_runtime.jsx)("span", {
+								className: "dsh-wtp-recent-dot",
+								children: statuses[0].state === "idle" ? null : (0, react_jsx_runtime.jsx)(SessionStatusDots, { statuses })
+							}),
+							(0, react_jsx_runtime.jsxs)("span", {
+								className: "dsh-wtp-recent-text",
+								children: [
+									(0, react_jsx_runtime.jsxs)("span", {
+										className: "dsh-wtp-recent-title-row",
+										children: [
+											node.pinned === true && (0, react_jsx_runtime.jsx)("span", {
+												className: "dsh-wtp-recent-pin",
+												title: t("wtp.pinned"),
+												"aria-label": t("wtp.pinned"),
+												role: "img",
+												children: (0, react_jsx_runtime.jsx)("svg", {
+													viewBox: "0 0 24 24",
+													width: "12",
+													height: "12",
+													"aria-hidden": "true",
+													fill: "currentColor",
+													children: (0, react_jsx_runtime.jsx)("path", { d: "M16 9V4h1V2H7v2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z" })
+												})
+											}),
+											(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-recent-title", children: label })
+										]
+									}),
+									(0, react_jsx_runtime.jsxs)("span", {
+										className: "dsh-wtp-recent-context-row",
+										children: [
+											(0, react_jsx_runtime.jsxs)("span", {
+												className: "dsh-wtp-recent-context",
+												children: [
+													(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconFolderCloseRegular, { size: 12 }),
+													(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-recent-context-text", children: project })
+												]
+											}),
+											showGroup !== false && currentGroup !== void 0 && (0, react_jsx_runtime.jsxs)("span", {
+												className: "dsh-wtp-recent-group",
+												style: { backgroundColor: __wtpGroupHex(currentGroup.color) + "26" },
+												title: currentGroup.name,
+												children: [
+													(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-gdot", style: { backgroundColor: __wtpGroupHex(currentGroup.color) } }),
+													(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-recent-group-name", children: currentGroup.name })
+												]
+											})
+										]
+									}),
+									worktree != null && (0, react_jsx_runtime.jsxs)("span", {
+										className: "dsh-wtp-recent-branch",
+										children: [
+											(0, react_jsx_runtime.jsx)(__wtpBranchIcon, { expanded: false }),
+											(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-recent-branch-name", children: worktree })
+										]
+									})
+								]
+							}),
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-recent-time", children: timeLabel(node.updatedAt, now, t) })
+						]
+					}),
+					(0, react_jsx_runtime.jsxs)("span", {
+						className: "dsh-wtp-recent-actions",
+						children: [
+							(0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-recent-anchor" + (pinnedNow ? " dsh-wtp-pin-on" : ""),
+								title: t(pinnedNow ? "menu.unpinSession" : "menu.pinSession"),
+								"aria-label": t(pinnedNow ? "menu.unpinSession" : "menu.pinSession"),
+								onClick: togglePin,
+								children: (0, react_jsx_runtime.jsx)("svg", {
+									viewBox: "0 0 24 24",
+									width: "16",
+									height: "16",
+									"aria-hidden": "true",
+									fill: "currentColor",
+									children: (0, react_jsx_runtime.jsx)("path", { d: "M16 9V4h1V2H7v2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z" })
+								})
+							}),
+							groupsReady !== false && (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Menu, {
+						open: menuOpen,
+						onClose: () => setMenuOpen(false),
+						items: menuItems,
+						onSelect: pickGroup,
+						portal: true,
+						closeOnPointerLeave: true,
+						side: "bottom",
+						align: "end",
+						anchor: (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-recent-anchor",
+							title: t("wtp.assignGroup"),
+							"aria-label": t("wtp.assignGroup"),
+							onClick: (e) => {
+								e.stopPropagation();
+								setMenuOpen((open) => !open);
+							},
+							children: (0, react_jsx_runtime.jsxs)("svg", {
+								viewBox: "0 0 16 16",
+								width: "16",
+								height: "16",
+								"aria-hidden": "true",
+								fill: "none",
+								stroke: "currentColor",
+								"stroke-width": "1.3",
+								"stroke-linejoin": "round",
+								children: [
+									(0, react_jsx_runtime.jsx)("path", { d: "M2.8 3.6a.8.8 0 0 1 .8-.8h3.2a.8.8 0 0 1 .6.3l5.1 5.1a.9.9 0 0 1 0 1.2l-2.4 2.4a.9.9 0 0 1-1.2 0L3.1 6.9a.8.8 0 0 1-.3-.6V3.6Z" }),
+									(0, react_jsx_runtime.jsx)("circle", { cx: "5.4", cy: "5.4", r: "0.8", fill: "currentColor", stroke: "none" })
+								]
+							})
+						})
+					}),
+					(0, react_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: "dsh-wtp-recent-anchor",
+						title: t("wtp.reveal"),
+						"aria-label": t("wtp.reveal"),
+						onClick: (e) => {
+							e.stopPropagation();
+							onReveal(node.id);
+						},
+						children: (0, react_jsx_runtime.jsxs)("svg", {
+							viewBox: "0 0 16 16",
+							width: "16",
+							height: "16",
+							"aria-hidden": "true",
+							fill: "none",
+							stroke: "currentColor",
+							"stroke-width": "1.3",
+							"stroke-linecap": "round",
+							children: [
+								(0, react_jsx_runtime.jsx)("circle", { cx: "8", cy: "8", r: "3.2" }),
+								(0, react_jsx_runtime.jsx)("path", { d: "M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" })
+							]
+						})
+					}),
+					renderFactorySlot("contextMenu.button", {
+						target: { kind: "session", value: { sessionId: node.id, displayTitle: label } },
+						label: t("actions.session.aria", { name: label }),
+						size: "row"
+					})
+					] }),
+				]
+			});
+		}
+		/** 工作区树里官方会话行的分组按钮：在 SessionTree 的 Provider 外（平铺/搜索）返回 null。 */
+		function __wtpSessionGroupButton({ node }) {
+			const ctx = (0, react.useContext)(__wtpGroupCtx);
+			const [menuOpen, setMenuOpen] = (0, react.useState)(false);
+			const btnRef = (0, react.useRef)(null);
+			// 菜单开着时给官方行加 menuOpen 类：官方 CSS 会保持 rowActions 可见，
+			// 否则指针一移向 popover 行就失焦、按钮被 display:none，菜单随即关闭。
+			(0, react.useEffect)(() => {
+				const button = btnRef.current;
+				const row = button !== null && typeof button.closest === "function" ? button.closest('[data-row-key^="session:"]') : null;
+				if (row === null) return;
+				const cls = Rows_module_css_default.menuOpen;
+				if (menuOpen) row.classList.add(cls);
+				else row.classList.remove(cls);
+				return () => row.classList.remove(cls);
+			}, [menuOpen]);
+			if (ctx === null || ctx.ready === false) return null;
+			const groups = Array.isArray(ctx.groups) ? ctx.groups : [];
+			const currentGroup = groups.find((group) => group.sessionIds.includes(node.id));
+			const items = [];
+			for (const group of groups) items.push({
+				id: group.id,
+				label: group.name,
+				icon: (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-gdot", style: { backgroundColor: __wtpGroupHex(group.color) } })
+			});
+			if (groups.length > 0) items.push({ type: "separator", id: "sep" });
+			items.push({ id: "__new", label: ctx.t("wtp.newGroup") });
+			if (currentGroup !== void 0) items.push({ id: "__remove", label: ctx.t("wtp.removeFromGroup") });
+			const pick = (id) => {
+				setMenuOpen(false);
+				if (id === "__new") ctx.onAssignNew(node.id);
+				else if (id === "__remove") ctx.onAssign(node.id, null);
+				else ctx.onAssign(node.id, id);
+			};
+			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Menu, {
+				open: menuOpen,
+				onClose: () => setMenuOpen(false),
+				items,
+				onSelect: pick,
+				portal: true,
+				closeOnPointerLeave: true,
+				side: "bottom",
+				align: "end",
+				anchor: (0, react_jsx_runtime.jsx)("button", {
+					ref: btnRef,
+					type: "button",
+					className: "dsh-wtp-recent-anchor",
+					title: ctx.t("wtp.assignGroup"),
+					"aria-label": ctx.t("wtp.assignGroup"),
+					onClick: (event) => {
+						event.stopPropagation();
+						setMenuOpen((open) => !open);
+					},
+					children: (0, react_jsx_runtime.jsxs)("svg", {
+						viewBox: "0 0 16 16",
+						width: "16",
+						height: "16",
+						"aria-hidden": "true",
+						fill: "none",
+						stroke: "currentColor",
+						"stroke-width": "1.3",
+						"stroke-linejoin": "round",
+						children: [
+							(0, react_jsx_runtime.jsx)("path", { d: "M2.8 3.6a.8.8 0 0 1 .8-.8h3.2a.8.8 0 0 1 .6.3l5.1 5.1a.9.9 0 0 1 0 1.2l-2.4 2.4a.9.9 0 0 1-1.2 0L3.1 6.9a.8.8 0 0 1-.3-.6V3.6Z" }),
+							(0, react_jsx_runtime.jsx)("circle", { cx: "5.4", cy: "5.4", r: "0.8", fill: "currentColor", stroke: "none" })
+						]
+					})
+				})
+			});
+		}
+		/** 最近会话列表：可见性由 tab 决定，行内交互与原来一致。 */
+		function __wtpRecentList({ nodes, contextOf, currentId, now, onOpen, onReveal, onAssign, onAssignNew, groups, groupsReady, renderSlot, renderFactorySlot, t }) {
+			const [limit, setLimit] = (0, react.useState)(WTP_RECENT_PAGE);
+			if (nodes.length === 0) return (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-recent-empty", children: t("empty.none") });
+			const visibleNodes = nodes.slice(0, limit);
+			const remaining = Math.max(0, nodes.length - visibleNodes.length);
+			const pinnedNodes = visibleNodes.filter((node) => node.pinned === true);
+			const restNodes = visibleNodes.filter((node) => node.pinned !== true);
+			const renderRow = (node) => (0, react_jsx_runtime.jsx)(__wtpRecentRow, {
+				node,
+				context: contextOf(node.id),
+				currentId,
+				now,
+				onOpen,
+				onReveal,
+				onAssign,
+				onAssignNew,
+				groups,
+				groupsReady,
+				renderSlot,
+				renderFactorySlot,
+				t
+			}, node.id);
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: "dsh-wtp-recent-list",
+				children: [
+					pinnedNodes.length > 0 && (0, react_jsx_runtime.jsxs)("div", {
+						className: "dsh-wtp-recent-section-head",
+						children: [
+							(0, react_jsx_runtime.jsx)("svg", {
+								viewBox: "0 0 24 24",
+								width: "11",
+								height: "11",
+								"aria-hidden": "true",
+								fill: "currentColor",
+								children: (0, react_jsx_runtime.jsx)("path", { d: "M16 9V4h1V2H7v2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z" })
+							}),
+							(0, react_jsx_runtime.jsx)("span", { children: t("wtp.pinned") })
+						]
+					}),
+					pinnedNodes.map(renderRow),
+					pinnedNodes.length > 0 && restNodes.length > 0 && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-recent-sep" }),
+					restNodes.map(renderRow),
+					(remaining > 0 || visibleNodes.length > WTP_RECENT_PAGE) && (0, react_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: "dsh-wtp-recent-more",
+						onClick: () => setLimit(remaining > 0 ? limit + WTP_RECENT_PAGE : WTP_RECENT_PAGE),
+						children: remaining > 0 ? t("wtp.showMore", { n: remaining }) : t("wtp.showLess")
+					})
+				]
+			});
+		}
+		/** 一个会话分组：彩色标题 + 可折叠的会话行（Chrome tab group 的观感）。 */
+		function __wtpGroupSection({ group, nodes, collapsed, onToggle, onEdit, contextOf, currentId, now, onOpen, onReveal, onAssign, onAssignNew, groups, renderSlot, renderFactorySlot, t }) {
+			const hex = __wtpGroupHex(group.color);
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: "dsh-wtp-group-section",
+				style: { borderColor: hex + "40", backgroundColor: hex + "14" },
+				children: [
+					(0, react_jsx_runtime.jsxs)("div", {
+						className: "dsh-wtp-group-head",
+						children: [
+							(0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								className: "dsh-wtp-group-toggle",
+								"aria-expanded": !collapsed,
+								onClick: onToggle,
+								children: [
+									(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-gdot", style: { backgroundColor: hex } }),
+									(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-group-name", children: group.name }),
+									(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-group-count", children: nodes.length })
+								]
+							}),
+							(0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-recent-anchor dsh-wtp-group-edit",
+								title: t("wtp.editGroup"),
+								"aria-label": t("wtp.editGroup"),
+								onClick: onEdit,
+								children: (0, react_jsx_runtime.jsx)("svg", {
+									viewBox: "0 0 16 16",
+									width: "18",
+									height: "18",
+									"aria-hidden": "true",
+									fill: "currentColor",
+									children: (0, react_jsx_runtime.jsx)("path", { d: "M11.3 2.2a1 1 0 0 1 1.4 1.4l-.7.7-1.4-1.4.7-.7ZM10 3.5l1.4 1.4-5.8 5.8-1.7.3.3-1.7L10 3.5Z" })
+								})
+							})
+						]
+					}),
+					!collapsed && (nodes.length === 0
+						? (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-group-empty", children: t("wtp.groupEmpty") })
+						: (0, react_jsx_runtime.jsx)("div", {
+							className: "dsh-wtp-recent-list",
+							children: nodes.map((node) => (0, react_jsx_runtime.jsx)(__wtpRecentRow, {
+								node,
+								context: contextOf(node.id),
+								currentId,
+								now,
+								onOpen,
+								onReveal,
+								onAssign,
+								onAssignNew,
+								groups,
+								showGroup: false,
+								renderSlot,
+								renderFactorySlot,
+								t
+							}, node.id))
+						}))
+				]
+			});
+		}
+		/** 新建 / 编辑分组对话框：名称 + 8 个 Chrome 风格色块，编辑态可删除。 */
+		function __wtpGroupDialog({ mode, group, t, onClose, onSave, onDelete }) {
+			const [name, setName] = (0, react.useState)(group === void 0 ? "" : group.name);
+			const [color, setColor] = (0, react.useState)(group === void 0 ? "blue" : group.color);
+			const inputRef = (0, react.useRef)(null);
+			(0, react.useEffect)(() => {
+				if (inputRef.current !== null) {
+					inputRef.current.focus();
+					inputRef.current.select();
+				}
+			}, []);
+			const save = () => {
+				const trimmed = name.trim();
+				if (trimmed === "") return;
+				onSave(trimmed, color);
+			};
+			return (0, react_jsx_runtime.jsx)(__wtpDialog, {
+				title: mode === "edit" ? t("wtp.editGroup") : t("wtp.newGroup"),
+				onClose,
+				t,
+				children: (0, react_jsx_runtime.jsxs)("div", {
+					children: [
+						(0, react_jsx_runtime.jsx)("input", {
+							ref: inputRef,
+							className: "dsh-wtp-group-input",
+							value: name,
+							placeholder: t("wtp.groupName"),
+							maxLength: 40,
+							onChange: (e) => setName(e.target.value),
+							onKeyDown: (e) => {
+								if (e.key === "Enter") save();
+							}
+						}),
+						(0, react_jsx_runtime.jsx)("div", {
+							className: "dsh-wtp-color-row",
+							children: WTP_GROUP_COLORS.map((entry) => (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-color-swatch" + (entry === color ? " dsh-wtp-color-swatch-active" : ""),
+								style: { backgroundColor: __wtpGroupHex(entry) },
+								title: entry,
+								"aria-label": entry,
+								onClick: () => setColor(entry)
+							}, entry))
+						}),
+						(0, react_jsx_runtime.jsxs)("div", {
+							className: "dsh-wtp-dialog-actions",
+							children: [
+								mode === "edit" && (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost dsh-wtp-group-delete", onClick: onDelete, children: t("wtp.groupDelete") }),
+								(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.cancel") }),
+								(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-primary", disabled: name.trim() === "", onClick: save, children: t("wtp.save") })
+							]
+						})
+					]
+				})
+			});
+		}
+		/** 侧栏视图 tab：最近会话 / 置顶 / 分组 / 工作区。 */
+		function __wtpSidebarTabs({ tab, onSelect, t }) {
+			const entry = (id, label) => (0, react_jsx_runtime.jsx)("button", {
+				type: "button",
+				role: "tab",
+				"aria-selected": tab === id,
+				className: "dsh-wtp-tab" + (tab === id ? " dsh-wtp-tab-active" : ""),
+				onClick: () => onSelect(id),
+				children: label
+			}, id);
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: "dsh-wtp-tabs",
+				role: "tablist",
+				children: [entry("recent", t("wtp.recent")), entry("groups", t("wtp.groups")), entry("workspaces", t("section.workspaces"))]
+			});
+		}
+		/** 侧栏头部「收起全部」按钮：广播事件，由 SessionTree 里监听并折叠各层。 */
+		function __wtpCollapseAllButton({ t }) {
+			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip, {
+				label: t("wtp.collapseAll"),
+				side: "bottom",
+				delayMs: 500,
+				children: (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: WorkspaceBrowser_module_css_default.iconButton,
+					"aria-label": t("wtp.collapseAll"),
+					onClick: () => {
+						window.dispatchEvent(new Event("dsh-wtp:collapse-all"));
+					},
+					children: (0, react_jsx_runtime.jsxs)("svg", {
+						viewBox: "0 0 16 16",
+						width: "16",
+						height: "16",
+						"aria-hidden": "true",
+						fill: "none",
+						stroke: "currentColor",
+						"stroke-width": "1.5",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						children: [
+							(0, react_jsx_runtime.jsx)("path", { d: "M4.5 7.6 8 4.6l3.5 3" }),
+							(0, react_jsx_runtime.jsx)("path", { d: "M4.5 11.4 8 8.4l3.5 3" })
+						]
+					})
+				})
+			});
+		}
+		/**
+		* 「临时会话」快捷入口的目标工作区。
+		*
+		* 侧栏里开临时会话的老路径是：先展开 misc 分组，再点分组行上的「+ 新会话」。
+		* 这是高频动作，所以给它一个常驻入口。目标解析顺序：
+		*   1. 标题就是 misc 的工作区（大小写/首尾空白不敏感）；
+		*   2. 目录名（basename）是 misc 的工作区；
+		* 都找不到时返回 undefined，调用方据此禁用按钮 —— 绝不在别的工作区里偷偷开会话。
+		*/
+		function __wtpQuickSessionTarget(workspaces) {
+			var want = "misc";
+			var backslash = String.fromCharCode(92);
+			var basename = function (path) {
+				var s = String(path || "");
+				while (s.length > 1 && (s.charAt(s.length - 1) === "/" || s.charAt(s.length - 1) === backslash)) s = s.slice(0, -1);
+				var at = Math.max(s.lastIndexOf("/"), s.lastIndexOf(backslash));
+				return at === -1 ? s : s.slice(at + 1);
+			};
+			var byPath;
+			var list = workspaces || [];
+			for (var i = 0; i < list.length; i++) {
+				var w = list[i];
+				if (String(w.title || "").trim().toLowerCase() === want) return w;
+				if (byPath === void 0 && basename(w.path).toLowerCase() === want) byPath = w;
+			}
+			return byPath;
+		}
+		/**
+		* 侧栏「临时会话」快捷入口：一次点击就在 misc 工作区开一个空白会话。
+		* 与工作区分组行上的「+ 新会话」走同一条 startSession(workspaceId) 路径。
+		* @param props - workspaces（工作区快照）、workspaceReady（快照是否已就绪）、
+		*   startSession（uiWorkspace 注入的回调）、t。
+		* @returns 常驻在侧栏列表顶部的入口行。
+		*/
+		function __wtpQuickSessionRow({ workspaces, workspaceReady, startSession, t }) {
+			var target = __wtpQuickSessionTarget(workspaces);
+			// 快照还没就绪时不要报「找不到 misc」：那一瞬间只是列表为空，
+			// 按未命中处理会让入口在首屏闪一下灰。
+			var missing = target === void 0 && workspaceReady !== false;
+			var title = target === void 0 ? "misc" : String(target.title || "misc");
+			var tip = t(missing ? "wtp.quickSessionMissing" : "wtp.quickSessionTooltip");
+			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip, {
+				label: tip,
+				side: "bottom",
+				delayMs: 500,
+				children: (0, react_jsx_runtime.jsxs)("button", {
+					type: "button",
+					className: "dsh-wtp-quick-session" + (missing ? " dsh-wtp-quick-session-missing" : ""),
+					"aria-label": tip,
+					"aria-disabled": missing ? "true" : void 0,
+					onClick: () => {
+						if (target === void 0) return;
+						startSession(target.workspaceId);
+					},
+					children: [
+						(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconNewChatOutlineRegular, { size: 14 }),
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-quick-session-label", children: t("wtp.quickSession") }),
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-quick-session-hint", children: missing ? "misc" : title })
+					]
+				})
+			});
+		}
+		/** 项目级「＋」弹出的对话框壳：遮罩 + 面板 + Esc/× 关闭 + 就地错误显示。 */
+		function __wtpDialog({ title, onClose, error, t, children }) {
+			(0, react.useEffect)(() => {
+				var onKey = (e) => { if (e.key === "Escape") onClose(); };
+				document.addEventListener("keydown", onKey);
+				return () => document.removeEventListener("keydown", onKey);
+			}, [onClose]);
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: "dsh-wtp-dialog-overlay",
+				onMouseDown: (e) => { if (e.target === e.currentTarget) onClose(); },
+				children: [
+					(0, react_jsx_runtime.jsx)("div", {
+						className: "dsh-wtp-dialog",
+						role: "dialog",
+						"aria-modal": "true",
+						children: (0, react_jsx_runtime.jsxs)("div", { children: [
+							(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-title", children: [
+								(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-dialog-title-text", children: title }),
+								(0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "dsh-wtp-icon-btn",
+									"aria-label": t("wtp.close"),
+									onClick: onClose,
+									children: "✕"
+								})
+							] }),
+							error != null && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-error", children: error }),
+							children
+						] })
+					})
+				]
+			});
+		}
+		/** 创建分支/工作树弹窗：下拉选择框选已有分支 + 输入框建新分支。 */
+		function __wtpBranchDialog({ repo, onClose, wtp, t }) {
+			var worktrees = new Set((repo.worktrees || []).map((w) => w.name));
+			var pending = (repo.branches || []).filter((b) => !worktrees.has(b));
+			var current = repo.branch != null && !worktrees.has(repo.branch) ? repo.branch : null;
+			if (current !== null) pending = [current, ...pending.filter((b) => b !== current)];
+			var [busy, setBusy] = (0, react.useState)(null);
+			var [error, setError] = (0, react.useState)(null);
+			var [name, setName] = (0, react.useState)("");
+			var [selected, setSelected] = (0, react.useState)(current ?? pending[0] ?? "");
+			var nameValid = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) && !name.includes("..");
+			var creating = name.trim() !== "";
+			var create = (branch) => {
+				var n = String(branch || "").trim();
+				if (!n || busy !== null) return;
+				if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(n) || n.includes("..")) {
+					setError(t("wtp.branchNameInvalid"));
+					return;
+				}
+				setBusy(n);
+				setError(null);
+				wtp.api.createWorktree(repo.name, n).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(null);
+				});
+			};
+			var createBranchSwitch = () => {
+				var n = name.trim();
+				if (!n || busy !== null) return;
+				if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(n) || n.includes("..")) {
+					setError(t("wtp.branchNameInvalid"));
+					return;
+				}
+				setBusy(n);
+				setError(null);
+				wtp.api.switchMain(repo.name, n, true).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(null);
+				});
+			};
+			// 输入框有值 → 用它建新分支；否则用选择框里的已有分支。
+			var submit = () => {
+				var n = name.trim();
+				create(n !== "" ? n : selected);
+			};
+			return (0, react_jsx_runtime.jsx)(__wtpDialog, {
+				title: t("wtp.dialogBranchTitle", { name: repo.name }),
+				onClose,
+				error,
+				t,
+				children: (0, react_jsx_runtime.jsxs)("div", { children: [
+					pending.length > 0 && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.dialogPickBranch") }),
+					pending.length > 0 && (0, react_jsx_runtime.jsx)("select", {
+						className: "dsh-wtp-input dsh-wtp-select-box",
+						value: selected,
+						onChange: (e) => setSelected(e.target.value),
+						children: pending.map((b) => (0, react_jsx_runtime.jsx)("option", {
+							value: b,
+							children: b === current ? b + "（" + t("wtp.currentBranch") + "）" : b
+						}, b))
+					}),
+					pending.length === 0 && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-empty", children: t("wtp.noPendingBranches") }),
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-divider" }),
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.newBranchHint") }),
+					(0, react_jsx_runtime.jsx)("input", {
+						className: "dsh-wtp-input",
+						placeholder: t("wtp.newBranchPlaceholder"),
+						value: name,
+						onChange: (e) => setName(e.target.value),
+						onKeyDown: (e) => { if (e.key === "Enter") submit(); }
+					}),
+					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-actions", children: [
+						(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.cancel") }),
+						creating
+							? (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+								(0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "dsh-wtp-btn-ghost",
+									disabled: busy !== null || !nameValid,
+									onClick: createBranchSwitch,
+									children: busy !== null ? t("wtp.busyCreating") : t("wtp.createBranchSwitch")
+								}),
+								(0, react_jsx_runtime.jsx)("button", {
+									type: "button",
+									className: "dsh-wtp-btn-primary",
+									disabled: busy !== null || !nameValid,
+									onClick: submit,
+									children: busy !== null ? t("wtp.busyCreating") : t("wtp.createWorktree")
+								})
+							] })
+							: (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-btn-primary",
+								disabled: busy !== null || !selected,
+								onClick: submit,
+								children: busy !== null ? t("wtp.busyCreating") : t("wtp.createWorktree")
+							})
+					] }),
+					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-config-row", children: [
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-config-loc", children: (wtp.config.worktreeRoot && wtp.config.worktreeRoot.trim().toLowerCase() === __wtpSiblingSentinel) ? t("wtp.configLocSibling") : (wtp.config.worktreeRoot && wtp.config.worktreeRoot.trim() !== "") ? t("wtp.configLocGlobal", { path: wtp.config.worktreeRoot }) : t("wtp.configLocProject") }),
+						(0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-config-gear",
+							title: t("wtp.configOpen"),
+							onClick: () => wtp.setDialog({ type: "config" }),
+							children: "⚙"
+						})
+					] })
+				] })
+			});
+		}
+		/** 非 git 工作区的「新建」弹窗：初始化 git 并开 worktree / 直接创建会话。 */
+		function __wtpNewDialog({ workspace, onClose, wtp, startSession, t }) {
+			var [busy, setBusy] = (0, react.useState)(false);
+			var [error, setError] = (0, react.useState)(null);
+			var initGit = () => {
+				if (busy) return;
+				setBusy(true);
+				setError(null);
+				wtp.api.initRepo(workspace.path).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(false);
+				});
+			};
+			var newSession = () => {
+				onClose();
+				startSession(workspace.workspaceId);
+			};
+			return (0, react_jsx_runtime.jsx)(__wtpDialog, {
+				title: t("wtp.dialogNewTitle", { name: workspace.label }),
+				onClose,
+				error,
+				t,
+				children: (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-actions-col", children: [
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.newDialogHint") }),
+					(0, react_jsx_runtime.jsxs)("button", {
+						type: "button",
+						className: "dsh-wtp-dialog-action-primary",
+						disabled: busy,
+						onClick: initGit,
+						children: [
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-dialog-action-title", children: busy ? t("wtp.busyInit") : t("wtp.initGit") }),
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-dialog-action-desc", children: t("wtp.initGitDesc") })
+						]
+					}),
+					(0, react_jsx_runtime.jsxs)("button", {
+						type: "button",
+						className: "dsh-wtp-dialog-action",
+						onClick: newSession,
+						children: [
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-dialog-action-title", children: t("wtp.createSessionHere") }),
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-dialog-action-desc", children: t("wtp.createSessionDesc") })
+						]
+					})
+				] })
+			});
+		}
+		/** 切换主工作树分支弹窗：下拉选择框 + 确认/取消 + dirty 预警 + 空态。 */
+		function __wtpSwitchDialog({ repo, onClose, wtp, t }) {
+			var worktrees = new Set((repo.worktrees || []).map((w) => w.name));
+			// 可切换的已有分支：排除当前分支和已在 worktree 检出的分支。
+			var candidates = (repo.branches || []).filter((b) => !worktrees.has(b) && b !== repo.branch);
+			var current = repo.branch;
+			var [selected, setSelected] = (0, react.useState)(candidates[0] ?? "");
+			var [newBranch, setNewBranch] = (0, react.useState)("");
+			var [busy, setBusy] = (0, react.useState)(false);
+			var [error, setError] = (0, react.useState)(null);
+			var hasTarget = candidates.length > 0;
+			var name = newBranch.trim();
+			var creating = name !== "";
+			var nameValid = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) && !name.includes("..");
+			var switchTo = () => {
+				if (busy || selected === "" || selected === current) return;
+				setBusy(true);
+				setError(null);
+				wtp.api.switchMain(repo.name, selected).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(false);
+				});
+			};
+			var createSwitch = () => {
+				if (busy || !nameValid) return;
+				setBusy(true);
+				setError(null);
+				wtp.api.switchMain(repo.name, name, true).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(false);
+				});
+			};
+			var onEnter = () => { if (creating) createSwitch(); else switchTo(); };
+			return (0, react_jsx_runtime.jsx)(__wtpDialog, {
+				title: t("wtp.switchTitle", { name: repo.name }),
+				onClose,
+				error,
+				t,
+				children: (0, react_jsx_runtime.jsxs)("div", { children: [
+					hasTarget
+						? (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+							(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.switchHint") }),
+							(repo.dirty != null && repo.dirty > 0) && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dirty-warn", children: t("wtp.dirtyWarn") }),
+							(0, react_jsx_runtime.jsx)("select", {
+								className: "dsh-wtp-input dsh-wtp-select-box",
+								value: selected,
+								autoFocus: true,
+								onChange: (e) => setSelected(e.target.value),
+								onKeyDown: (e) => { if (e.key === "Enter") switchTo(); },
+								children: candidates.map((b) => (0, react_jsx_runtime.jsx)("option", { value: b, children: b }, b))
+							})
+						] })
+						: (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-status", children: t("wtp.noSwitchTarget") }),
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.switchNewBranchHint") }),
+					(0, react_jsx_runtime.jsx)("input", {
+						className: "dsh-wtp-input",
+						placeholder: t("wtp.newBranchPlaceholder"),
+						value: newBranch,
+						disabled: busy,
+						autoFocus: !hasTarget,
+						onChange: (e) => setNewBranch(e.target.value),
+						onKeyDown: (e) => { if (e.key === "Enter") onEnter(); }
+					}),
+					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-actions", children: [
+						(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.cancel") }),
+						creating
+							? (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-btn-primary",
+								disabled: busy || !nameValid,
+								onClick: createSwitch,
+								children: busy ? t("wtp.busyCreating") : t("wtp.createBranchSwitch")
+							})
+							: (0, react_jsx_runtime.jsx)("button", {
+								type: "button",
+								className: "dsh-wtp-btn-primary",
+								disabled: busy || selected === "" || selected === current,
+								onClick: switchTo,
+								children: busy ? t("wtp.busySwitching") : t("wtp.switchTo")
+							})
+					] })
+				] })
+			});
+		}
+		/** 配置 worktree 落盘位置：项目内（默认）/ 主工作树同级 / 全局目录。 */
+		function __wtpConfigDialog({ config, onClose, wtp, t }) {
+			var [mode, setMode] = (0, react.useState)(__wtpModeOfRoot(config.worktreeRoot));
+			var [path, setPath] = (0, react.useState)(config.worktreeRoot || "");
+			var [busy, setBusy] = (0, react.useState)(false);
+			var [error, setError] = (0, react.useState)(null);
+			var save = () => {
+				var root = mode === "global" ? path.trim() : mode === "sibling" ? __wtpSiblingSentinel : "";
+				if (busy) return;
+				if (mode === "global" && root === "") {
+					setError(t("wtp.configPathRequired"));
+					return;
+				}
+				setBusy(true);
+				setError(null);
+				wtp.api.setConfig(root).then(() => {
+					wtp.reload();
+					onClose();
+				}).catch((err) => {
+					setError(String((err && err.message) || err));
+					setBusy(false);
+				});
+			};
+			return (0, react_jsx_runtime.jsx)(__wtpDialog, {
+				title: t("wtp.configTitle"),
+				onClose,
+				error,
+				t,
+				children: (0, react_jsx_runtime.jsxs)("div", { children: [
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.configPickMode") }),
+					(0, react_jsx_runtime.jsx)("select", {
+						className: "dsh-wtp-input dsh-wtp-select-box",
+						value: mode,
+						onChange: (e) => setMode(e.target.value),
+						children: [
+							(0, react_jsx_runtime.jsx)("option", { value: "project", children: t("wtp.configModeProject") }),
+							(0, react_jsx_runtime.jsx)("option", { value: "sibling", children: t("wtp.configModeSibling") }),
+							(0, react_jsx_runtime.jsx)("option", { value: "global", children: t("wtp.configModeGlobal") })
+						]
+					}),
+					mode === "project"
+						? (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-config-desc", children: t("wtp.configModeProjectDesc") })
+						: mode === "sibling"
+							? (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-config-desc", children: t("wtp.configModeSiblingDesc") })
+							: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+								(0, react_jsx_runtime.jsx)("input", {
+									className: "dsh-wtp-input",
+									style: { marginTop: 10 },
+									placeholder: t("wtp.configPathPlaceholder"),
+									value: path,
+									onChange: (e) => setPath(e.target.value)
+								}),
+								(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-config-desc", children: t("wtp.configModeGlobalDesc") })
+							] }),
+					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-actions", children: [
+						(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.cancel") }),
+						(0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-btn-primary",
+							disabled: busy || (mode === "global" && path.trim() === ""),
+							onClick: save,
+							children: busy ? t("wtp.busySaving") : t("wtp.configSave")
+						})
+					] })
+				] })
+			});
+		}
+		/** git-branch 图标：展开时旋转 90°。 */
+		function __wtpBranchIcon({ expanded }) {
+			return (0, react_jsx_runtime.jsx)("svg", {
+				className: "dsh-wtp-branch-icon" + (expanded ? " dsh-wtp-branch-icon-open" : ""),
+				viewBox: "0 0 16 16",
+				width: "12",
+				height: "12",
+				fill: "currentColor",
+				"aria-hidden": "true",
+				children: (0, react_jsx_runtime.jsx)("path", {
+					d: "M11.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5zm-2.25.75a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25zM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5zM3.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0z"
+				})
+			});
+		}
+		/** Worktree hover card: 名称 / 路径 / 创建时间，和工作区行同一套排版。
+		 *  创建时间未知（未注册工作区）时省略最后一行，不渲染 Invalid Date。 */
+		function __wtpHoverContent({ label, cwd, createdAt, t }) {
+			return (0, react_jsx_runtime.jsxs)("div", {
+				className: Rows_module_css_default.hoverContent,
+				children: [
+					(0, react_jsx_runtime.jsx)("div", { className: Rows_module_css_default.hoverTitle, children: label }),
+					(0, react_jsx_runtime.jsx)("div", { className: Rows_module_css_default.hoverPath, children: cwd }),
+					createdAt != null && (0, react_jsx_runtime.jsx)("div", { className: Rows_module_css_default.hoverTime, children: createdLabel(createdAt, t) })
+				]
+			});
+		}
+		/** One worktree line: 默认只显示分支图标 + 名称（+ 分支 pill）；
+		 *  悬停时浮现状态点 / 「＋」新会话 / 「✕」删除。固定行高，悬停不撑高。
+		 *  点击行 = 展开/收起；按钮点击均 stopPropagation。
+		 *  悬停整行还出 hover 卡片（名称 / 路径 / 创建时间），点卡片复制路径 —— 与工作区行同款。 */
+		function __wtpWorktreeRow({ name, pill, dirty, expanded, onToggle, sessions, overflow, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenu, useContextMenuOpener, useSessionAccess, dragFactory, accountKey, onNewSession, onDelete, main, onPillClick, path, createdAt, home, rowKey, t }) {
+			const ownRow = (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-worktree-row" + (main ? " dsh-wtp-worktree-row-main" : ""), "data-wtp-key": rowKey, onClick: onToggle, children: [
+					(0, react_jsx_runtime.jsx)(__wtpBranchIcon, { expanded }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-worktree-name" + (main ? " dsh-wtp-worktree-name-main" : ""), children: name }),
+					pill != null && (onPillClick != null
+						? (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-pill dsh-wtp-pill-btn",
+							title: t("wtp.switchMain"),
+							onClick: (e) => {
+								e.stopPropagation();
+								onPillClick();
+							},
+							children: pill
+						})
+						: (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-pill", children: pill })),
+					(0, react_jsx_runtime.jsxs)("span", { className: "dsh-wtp-row-actions", children: [
+						(0, react_jsx_runtime.jsx)(__wtpStatus, { dirty, t }),
+						onNewSession != null && (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-icon-btn",
+							title: t("wtp.newSession"),
+							onClick: (e) => {
+								e.stopPropagation();
+								onNewSession();
+							},
+							children: "+"
+						}),
+						onDelete != null && (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-icon-btn dsh-wtp-icon-btn-danger",
+							title: t("wtp.removeWorktree"),
+							onClick: (e) => {
+								e.stopPropagation();
+								onDelete();
+							},
+							children: "✕"
+						})
+					] })
+				] });
+			// 只有拿到 worktree 真实目录才挂卡片；未注册工作区没有 createdAt 也能出卡片，只是少一行时间。
+			const anchoredRow = path == null ? ownRow : (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.HoverCard, {
+				anchor: ownRow,
+				content: (0, react_jsx_runtime.jsx)(__wtpHoverContent, {
+					label: name,
+					cwd: abbreviateHomePath(path, home),
+					createdAt,
+					t
+				}),
+				openDelayMs: 800,
+				copyText: path,
+				copyLabel: t("copy"),
+				copiedLabel: t("hover.copied")
+			});
+			return (0, react_jsx_runtime.jsxs)("div", { children: [
+				anchoredRow,
+				expanded && (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-nested", children: [
+					(sessions || []).map((node) => (0, react_jsx_runtime.jsx)(SessionNodeItem, {
+						node,
+						currentId,
+						now,
+						onOpen,
+						onRenameRequest,
+						renderSlot,
+						renderFactorySlot,
+						useContextMenu,
+						useContextMenuOpener,
+						useSessionAccess,
+						home,
+						drag: accountKey != null ? dragFactory(accountKey, node) : void 0,
+						t
+					}, node.id)),
+					overflow != null && (0, react_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: WorkspaceBrowser_module_css_default.sessionOverflowButton,
+						"aria-expanded": overflow.expanded,
+						onClick: overflow.onToggle,
+						children: overflow.expanded ? t("sessions.collapse") : t("sessions.expand", { n: overflow.n })
+					})
+				] })
+			] });
+		}
+		/** 迁移确认/结果块：从 LocationRow 抽出，减少嵌套层级。 */
+		function __wtpMigrationBox({ migrate, t, onConfirm, onCancel, onClose }) {
+			if (migrate === null) return null;
+			return (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+				!migrate.executed && (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-migrate-box", children: [
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-migrate-title", children: t("wtp.migrateTitle", { n: migrate.items.length }) }),
+					(0, react_jsx_runtime.jsx)("ul", { className: "dsh-wtp-migrate-list", children: migrate.items.map((item) => (0, react_jsx_runtime.jsxs)("li", {
+						className: "dsh-wtp-migrate-item" + (item.skipped ? " dsh-wtp-migrate-item-skip" : ""),
+						children: [
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-migrate-item-name", children: item.repo + "/" + item.branch }),
+							(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-migrate-item-path", children: item.skipped ? t("wtp.migrateSkip", { reason: item.skipReason === "dirty" ? t("wtp.dirty") : t("wtp.migrateActive") }) : "→ " + item.newPath })
+						]
+					}, item.repo + "/" + item.branch)) })
+				] }),
+				!migrate.executed && !migrate.busy && (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-settings-actions", children: [
+					(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onCancel, children: t("wtp.cancel") }),
+					(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-primary", onClick: onConfirm, children: t("wtp.migrateConfirm") })
+				] }),
+				migrate.busy && (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-saving", children: t("wtp.migrateRunning") }),
+				migrate.executed && (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-migrate-done", children: [
+					(0, react_jsx_runtime.jsx)("span", { children: t("wtp.migrateDone", { ok: migrate.items.filter((i) => i.migrated).length, n: migrate.items.length }) }),
+					(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.close") })
+				] }),
+				migrate.error && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-error", children: migrate.error })
+			] });
+		}
+		/** 通用设置里的「工作树位置」：radio 三模式（项目内 / 同级 / 全局）+ 自动保存 + 迁移确认。 */
+		function __wtpLocationRow({ t }) {
+			var api = (0, react.useMemo)(() => __wtpApi(), []);
+			var [state, setState] = (0, react.useState)({ loaded: false, mode: "project", path: "", initialRoot: "", saving: false, error: null });
+			var [migrate, setMigrate] = (0, react.useState)(null); // null | { dryRun: true, items } | { executed: true, items }
+			var timerRef = (0, react.useRef)(null);
+			// modeOfRoot / 哨兵常量已上提到共享 HELPERS 块（__wtpModeOfRoot / __wtpSiblingSentinel），
+			// 与配置对话框共用，避免两处重复定义、哨兵字面量漂移。
+			(0, react.useEffect)(() => {
+				api.getConfig().then((c) => {
+					var root = c && typeof c.worktreeRoot === "string" ? c.worktreeRoot : "";
+					setState({ loaded: true, mode: __wtpModeOfRoot(root), path: root, initialRoot: root, saving: false, error: null });
+				}).catch((e) => setState({ loaded: true, mode: "project", path: "", initialRoot: "", saving: false, error: String((e && e.message) || e) }));
+				return () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); };
+			}, [api]);
+			var doSave = (root) => {
+				setState((s) => ({ ...s, saving: true, error: null }));
+				api.setConfig(root).then((c) => {
+					var next = c && typeof c.worktreeRoot === "string" ? c.worktreeRoot : "";
+					var oldRoot = state.initialRoot;
+					setState((s) => ({ ...s, saving: false, mode: __wtpModeOfRoot(next), path: next, initialRoot: next }));
+					// 路径变更 → 拉取迁移计划
+					if (oldRoot !== next) {
+						api.migrate({ worktreeRoot: next, oldWorktreeRoot: oldRoot }).then((plan) => {
+							if (plan && !plan.same && plan.items.length > 0) setMigrate(plan);
+						}).catch(() => {});
+					}
+				}).catch((e) => {
+					var msg = String((e && e.message) || e);
+					setState((s) => ({ ...s, saving: false, error: msg }));
+					if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+					timerRef.current = window.setTimeout(() => setState((s) => s.error === msg ? ({ ...s, error: null }) : s), 4000);
+				});
+			};
+			var onModeChange = (mode) => {
+				if (mode === "project") {
+					setState((s) => ({ ...s, mode: "project", error: null }));
+					doSave("");
+				} else if (mode === "sibling") {
+					setState((s) => ({ ...s, mode: "sibling", error: null }));
+					doSave(__wtpSiblingSentinel);
+				} else {
+					setState((s) => ({ ...s, mode: "global", error: null }));
+				}
+			};
+			var onPathBlur = () => {
+				var root = state.path.trim();
+				if (root === "") {
+					setState((s) => ({ ...s, error: t("wtp.configPathRequired") }));
+					return;
+				}
+				doSave(root);
+			};
+			var execMigrate = () => {
+				var plan = migrate;
+				if (!plan || plan.executed) return;
+				setMigrate((m) => m ? ({ ...m, busy: true }) : null);
+				api.migrate({ worktreeRoot: plan.newRoot, oldWorktreeRoot: plan.oldRoot, execute: true }).then((r) => {
+					setMigrate(r && r.executed ? r : ({ ...plan, executed: true, items: (r && r.items) || plan.items, error: "迁移返回异常" }));
+				}).catch((e) => {
+					setMigrate((m) => m ? ({ ...m, error: String((e && e.message) || e), busy: false }) : null);
+				});
+			};
+			if (!state.loaded) return null;
+			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-settings-row", children: [
+				(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-settings-title", children: t("wtp.configTitle") }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-location-mode", checked: state.mode === "project", onChange: () => onModeChange("project"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.configModeProject") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.configModeProjectHint") })
+				] }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-location-mode", checked: state.mode === "sibling", onChange: () => onModeChange("sibling"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.configModeSibling") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.configModeSiblingHint") })
+				] }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-location-mode", checked: state.mode === "global", onChange: () => onModeChange("global"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.configModeGlobal") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.configModeGlobalHint") })
+				] }),
+				state.mode === "global" && (0, react_jsx_runtime.jsx)("input", {
+					className: "dsh-wtp-input dsh-wtp-settings-path",
+					placeholder: t("wtp.configPathPlaceholder"),
+					value: state.path,
+					disabled: state.saving,
+					onChange: (e) => setState((s) => ({ ...s, path: e.target.value, error: null })),
+					onBlur: onPathBlur,
+					onKeyDown: (e) => { if (e.key === "Enter") onPathBlur(); }
+				}),
+				state.error != null && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-error", children: state.error }),
+				state.saving && (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-saving", children: t("wtp.busySaving") }),
+				(0, react_jsx_runtime.jsx)(__wtpMigrationBox, {
+					migrate,
+					t,
+					onConfirm: execMigrate,
+					onCancel: () => setMigrate(null),
+					onClose: () => setMigrate(null)
+				})
+			] });
+		}
+		/** 通用设置里的工作树创建方式：默认当前会话进入新 worktree，也可改为新建会话。 */
+		function __wtpWorktreeTaskModeRow({ t }) {
+			var api = (0, react.useMemo)(() => __wtpApi(), []);
+			var [state, setState] = (0, react.useState)({ loaded: false, mode: "enter-current", saving: false, error: null });
+			(0, react.useEffect)(() => {
+				api.getConfig().then((c) => {
+					var mode = c && c.worktreeTaskMode === "new-session" ? "new-session" : "enter-current";
+					setState({ loaded: true, mode, saving: false, error: null });
+				}).catch((e) => setState({ loaded: true, mode: "enter-current", saving: false, error: String((e && e.message) || e) }));
+			}, [api]);
+			var save = (mode) => {
+				if (state.saving || mode === state.mode) return;
+				var previous = state.mode;
+				setState((s) => ({ ...s, mode, saving: true, error: null }));
+				api.setWorktreeTaskMode(mode).then((c) => {
+					var next = c && c.worktreeTaskMode === "new-session" ? "new-session" : "enter-current";
+					setState({ loaded: true, mode: next, saving: false, error: null });
+				}).catch((e) => {
+					setState({ loaded: true, mode: previous, saving: false, error: String((e && e.message) || e) });
+				});
+			};
+			if (!state.loaded) return null;
+			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-settings-row", children: [
+				(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-settings-title", children: t("wtp.taskModeTitle") }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-worktree-task-mode", checked: state.mode === "enter-current", onChange: () => save("enter-current"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.taskModeEnter") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.taskModeEnterHint") })
+				] }),
+				(0, react_jsx_runtime.jsxs)("label", { className: "dsh-wtp-settings-radio", children: [
+					(0, react_jsx_runtime.jsx)("input", { type: "radio", name: "wtp-worktree-task-mode", checked: state.mode === "new-session", onChange: () => save("new-session"), disabled: state.saving }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-label", children: t("wtp.taskModeNewSession") }),
+					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-radio-hint", children: t("wtp.taskModeNewSessionHint") })
+				] }),
+				state.error != null && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-error", children: state.error }),
+				state.saving && (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-settings-saving", children: t("wtp.busySaving") })
+			] });
+		}
+		/** 插件页的配置入口：复用同一 /config API 与现有表单组件。 */
+		function __wtpPluginConfig({ t, view }) {
+			if (view === "summary") return null;
+			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-plugin-config", children: [
+				(0, react_jsx_runtime.jsx)(__wtpLocationRow, { t }),
+				(0, react_jsx_runtime.jsx)(__wtpWorktreeTaskModeRow, { t })
+			] });
+		}
+function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroupedSessionIds,rowState,onLeaveArchivedOnly,workspaceReady,animationResetKey,usePanelInfo,useSessionAccess,useWorkspaceAccess,onSessionRenameRequest,renderSlot,renderFactorySlot,useContextMenuOpener,useContextMenu,insertWorkspaceBefore,nestWorkspaces,groupExpansion,setGroupExpanded,setSessionOrder,home,t,revealSessionId,onSessionRevealed,shortcuts}){const panelActive=usePanelInfo(info=>info.activePanelId!==null);const statuses=useSessionStatus(s=>s);const current=panelActive?void 0:currentRowSessionId(list);const revealGroup=revealSessionId===void 0||!workspaceReady?void 0:owningGroupKey(workspaces,revealSessionId);const revealSession=(0,react.useCallback)(node=>{onSessionRevealed(node.id)},[onSessionRevealed]);const[storedWatermarks,setStoredWatermarks]=(0,react.useState)({});const[watermarkMotionKey,setWatermarkMotionKey]=(0,react.useState)(0);const[drag,setDrag]=(0,react.useState)(null);const sessionDropCommitted=(0,react.useRef)(false);const[workspaceDrag,setWorkspaceDrag]=(0,react.useState)(null);const workspaceDropCommitted=(0,react.useRef)(false);const nativeDragActive=drag!==null||workspaceDrag!==null;useNativeDragAcceptance(nativeDragActive);
+			const wtp = __wtpUseTopology();
+			const [wtpExpanded, setWtpExpanded] = (0, react.useState)({});
+			// 会话行「展开其余 N 个 / 收起」的两态：0.2.1 的官方 SessionTree 换成了 watermark
+			// 状态（而且只升不降），0.2.0 的 sessionLimits / setSessionLimits 已经不在了。
+			// 插件自带一份，别依赖官方的私有状态名。
+			const [wtpSessionLimits, setWtpSessionLimits] = (0, react.useState)({});
+			// 侧栏视图 tab：最近会话 / 工作区；默认工作区，选择跨刷新保留。
+			const [wtpTab, setWtpTab] = (0, react.useState)(() => {
+				try {
+					const saved = window.localStorage.getItem("dsh-wtp.sidebar.tab");
+					if (saved === "recent" || saved === "groups" || saved === "workspaces") return saved;
+					// 旧的 pinned tab 已并入最近会话：已记住 pinned 的浏览器落到 recent。
+					return saved === "pinned" ? "recent" : "workspaces";
+				} catch {
+					return "workspaces";
+				}
+			});
+			const wtpListRef = (0, react.useRef)(null);
+			// 会话分组：对话框（新建/编辑）与每个分组的折叠状态。
+			const [wtpGroupDialog, setWtpGroupDialog] = (0, react.useState)(null);
+			const [wtpGroupCollapsed, setWtpGroupCollapsed] = (0, react.useState)({});
+			// 头部「收起全部」按钮（__wtpCollapseAllButton 广播事件）：折叠所有 workspace 分组、
+			// 所有 worktree 行，以及各段「展开其余 N 个会话」。显式写 false，官方/插件的
+			// 「自动展开当前分组」就不会再把它打开。
+			(0, react.useEffect)(() => {
+				const collapseAll = () => {
+					for (const w of workspaces) setGroupExpanded(w.workspaceId, false);
+					// worktree 行默认是展开的（state 里没有键），所以不能只遍历已有键；
+					// 按当前拓扑把所有 main / linked worktree 都显式写成 false。
+					setWtpExpanded(() => {
+						const next = {};
+						for (const repo of wtp.tree.repos) {
+							if (repo.workspaceId != null) next["main-" + repo.workspaceId] = false;
+							for (const wt of (repo.worktrees || [])) next[repo.name + "/" + wt.name] = false;
+						}
+						return next;
+					});
+					setWtpSessionLimits({});
+				};
+				window.addEventListener("dsh-wtp:collapse-all", collapseAll);
+				return () => window.removeEventListener("dsh-wtp:collapse-all", collapseAll);
+			}, [
+				workspaces,
+				setGroupExpanded,
+				wtp.tree
+			]);
+			// 官方添加/删除工作区后刷新 worktree 拓扑（新注册的 git 仓库自动出现）。
+			(0, react.useEffect)(() => { wtp.reloadDebounced(); }, [workspaces.length]);
+			// 官方只自动展开「当前会话所属分组」，其余一律折叠；而 worktree 只在父分组展开时
+			// 才被收进层级、否则以「仓库/分支」平铺在最外层。于是在新 origin（新端口 / 新浏览器
+			// profile）上侧栏看起来"没有按 worktree 归类"。这里补一条：含 linked worktree 的
+			// 仓库分组默认展开；用户手动折叠过的（groupExpansion 里已有该键）尊重其选择。
+			(0, react.useEffect)(() => {
+				if (!workspaceReady) return;
+				const known = new Set(workspaces.map((w) => w.workspaceId));
+				for (const repo of wtp.tree.repos) {
+					if (repo.workspaceId == null || !known.has(repo.workspaceId)) continue;
+					if ((repo.worktrees || []).length === 0) continue;
+					if (Object.hasOwn(groupExpansion, repo.workspaceId)) continue;
+					setGroupExpanded(repo.workspaceId, true);
+				}
+			}, [
+				wtp.tree,
+				workspaces,
+				workspaceReady,
+				groupExpansion,
+				setGroupExpanded
+			]);const currentGroup=current===void 0||!workspaceReady?void 0:owningGroupKey(workspaces,current);(0,react.useEffect)(()=>{if(current===void 0||currentGroup===void 0||Object.hasOwn(groupExpansion,currentGroup))return;setGroupExpanded(currentGroup,true)},[current,currentGroup,setGroupExpanded,groupExpansion]);const parents=(0,react.useMemo)(()=>{if(!nestWorkspaces)return new Map;const keysByPath=new Map(workspaces.map(workspace=>[workspace.path,workspace.workspaceId]));const paths=[...keysByPath.keys()];return new Map(workspaces.map(workspace=>{const path=owningParentFolder(workspace.path,paths);return[workspace.workspaceId,path===void 0?void 0:keysByPath.get(path)]}))},[nestWorkspaces,workspaces]);const currentAncestors=(0,react.useMemo)(()=>{const keys=new Set;for(let key=currentGroup===void 0?void 0:parents.get(currentGroup);key!==void 0;key=parents.get(key))keys.add(key);return keys},[currentGroup,parents]);const expandedGroups=(0,react.useMemo)(()=>{const ancestorKeys=new Set(parents.values());return[...workspaces.map(workspace=>workspace.workspaceId),``].filter(key=>groupExpansion[key]??ancestorKeys.has(key))},[groupExpansion,parents,workspaces]);const groups=(0,react.useMemo)(()=>deriveGroups(list,workspaces,rowState,statuses,{expandedGroups,ungroupedOrder:ungroupedSessionIds}),[list,workspaces,rowState,statuses,expandedGroups,ungroupedSessionIds]);(0,react.useEffect)(()=>{for(let key=revealGroup;key!==void 0;key=parents.get(key))if(groupExpansion[key]===false||key===revealGroup&&groupExpansion[key]!==true)setGroupExpanded(key,true)},[groupExpansion,parents,revealGroup,setGroupExpanded]);const baselines=new Map(groups.map(group=>[group.key,Math.max(SESSION_WATERMARK_BASE,requiredWatermark(group.sessions,current,group.key===revealGroup?revealSessionId:void 0))]));const foldedKeys=new Set(groups.filter(group=>!group.expanded).map(group=>group.key));const underFoldedAncestor=key=>{for(let owner=parents.get(key);owner!==void 0;owner=parents.get(owner))if(foldedKeys.has(owner))return true;return false};const requiredWatermarks=new Map([...baselines].filter(([key])=>!underFoldedAncestor(key)));const sessionWatermarks=raiseWatermarks(storedWatermarks,requiredWatermarks);if(sessionWatermarks!==storedWatermarks)setStoredWatermarks(marks=>raiseWatermarks(marks,requiredWatermarks));const dropWatermarks=(0,react.useCallback)(drop=>{if(!Object.keys(storedWatermarks).some(drop))return;setStoredWatermarks(marks=>Object.fromEntries(Object.entries(marks).filter(([key])=>!drop(key))));setWatermarkMotionKey(key=>key+1)},[storedWatermarks]);const now=Date.now();const commitSessionDrag=(activeDrag,over)=>{if(sessionDropCommitted.current)return;sessionDropCommitted.current=true;setDrag(null);const group=groups.find(candidate=>candidate.key===activeDrag.accountKey);if(group===void 0)return;if(over.id===activeDrag.sessionId)return;const accountSessionIds=activeDrag.accountKey===``?ungroupedSessionIds:workspaces.find(workspace=>workspace.workspaceId===activeDrag.accountKey)?.sessionIds;if(accountSessionIds===void 0)return;const renderedSessions=watermarkRows(group.sessions,sessionWatermarks[group.key]??SESSION_WATERMARK_BASE).rows;const nextOrder=sessionDragOrder(accountSessionIds,renderedSessions,activeDrag,over);if(nextOrder!==void 0)setSessionOrder(activeDrag.accountKey,nextOrder)};const commitWorkspaceDrag=(activeDrag,over)=>{if(workspaceDropCommitted.current)return;workspaceDropCommitted.current=true;setWorkspaceDrag(null);const owner=parents.get(activeDrag.workspaceId);const siblings=workspaces.filter(workspace=>parents.get(workspace.workspaceId)===owner);const rowIndex=siblings.findIndex(workspace=>workspace.workspaceId===over.id);if(rowIndex===-1)return;const anchor=over.half===`before`?over.id:siblings[rowIndex+1]?.workspaceId;if(anchor===activeDrag.workspaceId)return;const sourceIndex=siblings.findIndex(workspace=>workspace.workspaceId===activeDrag.workspaceId);const anchorIndex=anchor===void 0?siblings.length:siblings.findIndex(workspace=>workspace.workspaceId===anchor);if(sourceIndex!==-1&&(anchorIndex===sourceIndex||anchorIndex===sourceIndex+1))return;insertWorkspaceBefore(activeDrag.workspaceId,anchor).catch(reason=>{console.warn(`workspace reorder rejected:`,reason)})};const childrenByParent=(0,react.useMemo)(()=>{const rendered=new Set(groups.map(group=>group.key));const children=new Map;for(const group of groups){let parent=parents.get(group.key);while(parent!==void 0&&!rendered.has(parent))parent=parents.get(parent);const siblings=children.get(parent);if(siblings===void 0)children.set(parent,[group]);else siblings.push(group)}return children},[groups,parents]);const rootGroups=childrenByParent.get(void 0)??[];			const wtpRepoByWorkspace = new Map();
+			for (const repo of wtp.tree.repos) if (repo.workspaceId != null) wtpRepoByWorkspace.set(repo.workspaceId, repo);
+			const wtpGroupByWorkspace = new Map(groups.filter((g) => g.workspaceId !== void 0).map((g) => [g.workspaceId, g]));
+			// A linked worktree's own workspace row is removed from the top level and
+			// re-rendered as a nested sub-row under its project group — but that nested
+			// render is gated on the parent group being present AND EXPANDED:
+			//
+			//     repo !== void 0 && group.expanded && (repo.worktrees || []).map(...)
+			//
+			// The one case that really strands a session is a project that has NO group
+			// at all (its main tree was never registered as a workspace): then the nested
+			// render can never happen, so the worktree's own row must stay. A merely
+			// COLLAPSED parent is not that case — a collapsed group hides its children by
+			// definition, and expanding it brings the worktree rows back — so hiding the
+			// top-level row there is correct and is what keeps the tree stable while
+			// collapsing/expanding instead of spilling worktrees out as top-level rows.
+			const wtpHidden = new Set();
+			// 兜底映射：worktree 目录 → 工作区 id。
+			// 嵌套渲染只依赖 /tree 的目录会话映射（注释见上：「无需注册为工作区」），
+			// 因此当 /tree 的 wt.workspaceId 为 null —— host 半边路径匹配失败、或该 worktree
+			// 的工作区刚被注册而拓扑还没刷新 —— 只按 workspaceId 隐藏就会把顶层副本留下，
+			// 于是同一目录同时出现在「嵌套」和「顶层」两处（重复）。用路径再兜一层。
+			const wtpWorkspaceByPath = new Map();
+			for (const w of workspaces) if (w !== void 0 && w.path) wtpWorkspaceByPath.set(w.path, w.workspaceId);
+			for (const repo of wtp.tree.repos) {
+				if (repo.workspaceId == null) continue;
+				const wtpHome = wtpGroupByWorkspace.get(repo.workspaceId);
+				if (wtpHome === void 0) continue;
+				// 「折叠」不等于「没有分组」：折叠时嵌套行由 group.expanded 自行隐藏，
+				// 展开即可看到；只有分组根本不存在时才必须保留顶层行。
+				for (const wt of (repo.worktrees || [])) {
+					if (wt.workspaceId != null) wtpHidden.add(wt.workspaceId);
+					else if (wt.path) {
+						const wid = wtpWorkspaceByPath.get(wt.path);
+						if (wid != null) wtpHidden.add(wid);
+					}
+				}
+			}
+			const visibleGroups = groups.filter((g) => g.workspaceId === void 0 || !wtpHidden.has(g.workspaceId));
+			// 官方状态名在 0.2.0（sessionLimits）和 0.2.1（watermark 只升不降）之间换过，
+			// 插件用的是自己的 wtpSessionLimits：「已展开」= hiddenCount === 0。
+			// 保持两态切换（收起→COLLAPSED_SESSION_LIMIT，展开→Infinity）。
+			const wtpSessionsExpanded = (key, sessions) => collapsedSessionRows(sessions, wtpSessionLimits[key]).hiddenCount === 0;
+			const wtpToggleSessions = (key, sessions) => setWtpSessionLimits((limits) => ({
+				...limits,
+				[key]: collapsedSessionRows(sessions, limits[key]).hiddenCount === 0 ? COLLAPSED_SESSION_LIMIT : Infinity
+			}));
+			const wtpResetSessionsLimit = (key) => setWtpSessionLimits((limits) => {
+				const next = { ...limits };
+				delete next[key];
+				return next;
+			});
+			// ---- 最近会话：跨所有工作区 / worktree 的快捷入口 ----
+			// 归属标签优先取 /tree（项目名、项目名 · worktree 分支），非 git 工作区退回工作区标题。
+			const wtpRecentContext = new Map();
+			for (const repo of wtp.tree.repos) {
+				for (const s of (repo.sessions || [])) if (!wtpRecentContext.has(s.id)) wtpRecentContext.set(s.id, { project: repo.name });
+				for (const w of (repo.worktrees || [])) for (const s of (w.sessions || [])) if (!wtpRecentContext.has(s.id)) wtpRecentContext.set(s.id, { project: repo.name, worktree: w.name });
+			}
+			// 用 workspaces（始终带 sessionIds）而不是 groups（折叠时 sessions 为空）。
+			for (const w of workspaces) {
+				for (const id of (w.sessionIds || [])) if (!wtpRecentContext.has(id)) wtpRecentContext.set(id, { project: w.title });
+			}
+			// 目标定位：最近会话 → 需要展开的 workspace 分组 / worktree 行 / 会话折叠段。
+			const wtpRecentTarget = new Map();
+			for (const repo of wtp.tree.repos) {
+				const mainWs = repo.workspaceId;
+				if (mainWs != null) {
+					const mainTarget = { groupKey: mainWs, rowKey: "main-" + mainWs, ownerKey: mainWs };
+					for (const s of (repo.sessions || [])) if (!wtpRecentTarget.has(s.id)) wtpRecentTarget.set(s.id, mainTarget);
+				}
+				for (const w of (repo.worktrees || [])) {
+					// 有项目分组时嵌套在项目下（展开 worktree 行）；项目主树未注册时
+					// 该 worktree 自己的工作区行仍在顶层（展开整个分组即可）。
+					const target = mainWs != null
+						? { groupKey: mainWs, rowKey: repo.name + "/" + w.name, ownerKey: void 0 }
+						: w.workspaceId != null
+							? { groupKey: w.workspaceId, rowKey: void 0, ownerKey: w.workspaceId }
+							: void 0;
+					if (target === void 0) continue;
+					for (const s of (w.sessions || [])) if (!wtpRecentTarget.has(s.id)) wtpRecentTarget.set(s.id, target);
+				}
+			}
+			for (const w of workspaces) {
+				const target = { groupKey: w.workspaceId, rowKey: void 0, ownerKey: w.workspaceId };
+				for (const id of (w.sessionIds || [])) if (!wtpRecentTarget.has(id)) wtpRecentTarget.set(id, target);
+			}
+			const wtpArchivedIds = new Set(rowState.archivedSessionIds);
+			const wtpPinnedIds = new Set(rowState.pinnedSessionIds);
+			// 官方 pin 集合是「新 pin 的插到最前」，所以 index 越大 = 越早 pin。
+			// 最近会话：pin 过的按 pin 时间正序排最前（越早 pin 越前），其余按更新时间倒序；
+			// 这里保留全量，渲染时由 __wtpRecentList 分页（默认 30 条 + 显示更多）。
+			const wtpPinOrder = new Map((rowState.pinnedSessionIds ?? []).map((id, index) => [id, index]));
+			// 子 agent 会话（origin === "subagent"）不进侧栏：官方 sessionVisible 也是这么过滤的。
+			const wtpRecentNodes = list.ids
+				.map((id) => list.byId[id])
+				.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && !wtpArchivedIds.has(s.id))
+				.sort((a, b) => {
+					const pinA = wtpPinOrder.has(a.id);
+					const pinB = wtpPinOrder.has(b.id);
+					if (pinA !== pinB) return pinA ? -1 : 1;
+					if (pinA) return wtpPinOrder.get(b.id) - wtpPinOrder.get(a.id);
+					return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+				})
+				.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds));
+			// 自定义分组：组内会话按更新时间倒序；归档 / 空白不显示。
+			const wtpGroupSections = (wtp.groups || []).map((group) => ({
+				group,
+				nodes: group.sessionIds
+					.map((id) => list.byId[id])
+					.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && !wtpArchivedIds.has(s.id))
+					.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+					.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds))
+			}));
+			/** 切换侧栏 tab：写 localStorage，并把列表滚回顶部。 */
+			const wtpSelectTab = (tab) => {
+				setWtpTab(tab);
+				try {
+					window.localStorage.setItem("dsh-wtp.sidebar.tab", tab);
+				} catch {}
+				if (wtpListRef.current !== null) wtpListRef.current.scrollTop = 0;
+			};
+			/** 保存分组：新建（可带一个初始会话）或改名/换色。 */
+			const wtpSaveGroup = (name, color) => {
+				const dialog = wtpGroupDialog;
+				if (dialog === null) return;
+				const body = dialog.mode === "edit"
+					? { action: "update", id: dialog.group.id, name, color }
+					: { action: "create", name, color, sessionIds: dialog.sessionId == null ? [] : [dialog.sessionId] };
+				wtp.mutateGroups(body).then(() => setWtpGroupDialog(null)).catch(() => {});
+			};
+			/** 删除分组（只删分组，不动会话）。 */
+			const wtpDeleteGroup = () => {
+				const dialog = wtpGroupDialog;
+				if (dialog === null || dialog.mode !== "edit") return;
+				if (!window.confirm(t("wtp.groupDeleteConfirm", { name: dialog.group.name }))) return;
+				wtp.mutateGroups({ action: "delete", id: dialog.group.id }).then(() => setWtpGroupDialog(null)).catch(() => {});
+			};
+			/** 会话入组 / 移出分组（一个会话同一时间只属于一个组）。 */
+			const wtpAssignSession = (sessionId, groupId) => {
+				wtp.mutateGroups(groupId == null ? { action: "unassign", sessionId } : { action: "assign", sessionId, groupId }).catch(() => {});
+			};
+			const wtpOpenNewGroup = (sessionId) => setWtpGroupDialog({ mode: "create", sessionId });
+			/** 短暂高亮目标行（class 动画，结束自动移除）。 */
+			const wtpFlash = (el) => {
+				if (el == null) return;
+				el.classList.remove("dsh-wtp-revealed");
+				void el.offsetWidth;
+				el.classList.add("dsh-wtp-revealed");
+				setTimeout(() => el.classList.remove("dsh-wtp-revealed"), 1400);
+			};
+			/** 等目标行渲染出来后滚动到视口中间；分组/折叠展开是异步的，所以重试到超时。 */
+			const wtpScrollToSession = (sessionId, target) => {
+				const deadline = Date.now() + 1600;
+				const tick = () => {
+					const row = document.querySelector('[data-row-key="session:' + sessionId + '"]');
+					if (row === null) {
+						if (Date.now() < deadline) requestAnimationFrame(tick);
+						return;
+					}
+					row.scrollIntoView({ block: "center", behavior: "smooth" });
+					wtpFlash(row);
+					if (target !== void 0 && target.rowKey !== void 0) wtpFlash(document.querySelector('[data-wtp-key="' + target.rowKey + '"]'));
+				};
+				requestAnimationFrame(tick);
+			};
+			/** 最近会话的「定位」按钮：展开 workspace（含嵌套父级）与 worktree 行、解开会话折叠，再滚动 + 高亮。 */
+			const wtpRevealSession = (sessionId) => {
+				const target = wtpRecentTarget.get(sessionId);
+				// 定位是在工作区树里做的：先切到工作区 tab，再展开/滚动。
+				if (target !== void 0) wtpSelectTab("workspaces");
+				if (target !== void 0 && target.groupKey !== void 0) {
+					setGroupExpanded(target.groupKey, true);
+					for (let key = parents.get(target.groupKey); key !== void 0; key = parents.get(key)) setGroupExpanded(key, true);
+					if (target.rowKey !== void 0) setWtpExpanded((expanded) => expanded[target.rowKey] === false ? { ...expanded, [target.rowKey]: true } : expanded);
+					if (target.ownerKey !== void 0) setWtpSessionLimits((limits) => limits[target.ownerKey] === Infinity ? limits : { ...limits, [target.ownerKey]: Infinity });
+				}
+				wtpScrollToSession(sessionId, target);
+			};
+			const workspaceDropAtListStart = visibleGroups[0]?.workspaceId !== void 0 && workspaceDrag?.over?.id === visibleGroups[0].workspaceId && workspaceDrag.over.half === "before";
+			return (0, react_jsx_runtime.jsx)(__wtpGroupCtx.Provider, {
+				value: {
+					groups: wtp.groups,
+					ready: wtp.groupsReady,
+					onAssign: wtpAssignSession,
+					onAssignNew: wtpOpenNewGroup,
+					t
+				},
+				children: (0, react_jsx_runtime.jsxs)("div", {
+				className: clsx(WorkspaceBrowser_module_css_default.treeBody, WorkspaceBrowser_module_css_default.wide),
+				children: [
+					workspaceDropAtListStart && (0, react_jsx_runtime.jsx)("span", {
+						className: WorkspaceBrowser_module_css_default.listTopDropIndicator,
+						"aria-hidden": "true"
+					}),
+					(0, react_jsx_runtime.jsx)(__wtpSidebarTabs, {
+						tab: wtpTab,
+						onSelect: wtpSelectTab,
+						t
+					}),
+					// 「临时会话」常驻入口：固定在列表顶部（不随列表滚动），点一下就在 misc 开新会话。
+					(0, react_jsx_runtime.jsx)(__wtpQuickSessionRow, {
+						workspaces,
+						workspaceReady,
+						startSession,
+						t
+					}),
+					(0, react_jsx_runtime.jsxs)("div", {
+						ref: wtpListRef,
+						className: clsx(WorkspaceBrowser_module_css_default.list, workspaceDropAtListStart && WorkspaceBrowser_module_css_default.listTopDropActive),
+						role: wtpTab === "workspaces" ? "tree" : void 0,
+						"aria-label": wtpTab === "workspaces" ? t("section.sessions") : wtpTab === "groups" ? t("wtp.groups") : t("wtp.recent"),
+						children: [
+							// 最近会话 tab：占满列表，不与工作区树混排。
+							wtpTab === "recent" && (0, react_jsx_runtime.jsx)("div", {
+								className: "dsh-wtp-recent",
+								children: (0, react_jsx_runtime.jsx)(__wtpRecentList, {
+									nodes: wtpRecentNodes,
+									contextOf: (id) => wtpRecentContext.get(id),
+									currentId: current,
+									now,
+									onOpen: open,
+									onReveal: wtpRevealSession,
+									onAssign: wtpAssignSession,
+									onAssignNew: wtpOpenNewGroup,
+									groups: wtp.groups,
+									groupsReady: wtp.groupsReady,
+									renderSlot,
+									renderFactorySlot,
+									t
+								})
+							}),
+							wtpTab === "groups" && (0, react_jsx_runtime.jsx)("div", {
+								className: "dsh-wtp-groups",
+								children: [
+									(0, react_jsx_runtime.jsx)("div", {
+										className: "dsh-wtp-groups-bar",
+										children: (0, react_jsx_runtime.jsx)("button", {
+											type: "button",
+											className: "dsh-wtp-groups-new",
+											onClick: () => setWtpGroupDialog({ mode: "create" }),
+											children: "+ " + t("wtp.newGroup")
+										})
+									}),
+									wtp.groupsReady === false && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-groups-hint", children: t("wtp.groupsUnavailable") }),
+									wtp.groups.length === 0
+										? (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-groups-empty", children: t("wtp.groupsEmpty") })
+										: wtpGroupSections.map(({ group, nodes }) => (0, react_jsx_runtime.jsx)(__wtpGroupSection, {
+											group,
+											nodes,
+											collapsed: wtpGroupCollapsed[group.id] === true,
+											onToggle: () => setWtpGroupCollapsed((collapsed) => ({ ...collapsed, [group.id]: collapsed[group.id] !== true })),
+											onEdit: () => setWtpGroupDialog({ mode: "edit", group }),
+											contextOf: (id) => wtpRecentContext.get(id),
+											currentId: current,
+											now,
+											onOpen: open,
+											onReveal: wtpRevealSession,
+											onAssign: wtpAssignSession,
+											onAssignNew: wtpOpenNewGroup,
+											groups: wtp.groups,
+											renderSlot,
+											renderFactorySlot,
+											t
+										}, group.id))
+								]
+							}),
+							wtpTab === "workspaces" && visibleGroups.length === 0 && (0, react_jsx_runtime.jsx)("div", {
+								className: WorkspaceBrowser_module_css_default.empty,
+								children: t("empty.none")
+							}),
+							wtp.actionError != null && (0, react_jsx_runtime.jsx)("div", {
+								className: "dsh-wtp-error",
+								children: t("wtp.failed", { msg: wtp.actionError })
+							}),
+							wtpTab === "workspaces" && visibleGroups.map((group) => {
+								const workspaceId = group.workspaceId;
+								const repo = workspaceId === void 0 ? void 0 : wtpRepoByWorkspace.get(workspaceId);
+								const workspaceMarker = workspaceId !== void 0 && workspaceDrag?.over?.id === workspaceId ? workspaceDrag.over.half : null;
+								const workspaceDragProps = workspaceId === void 0 ? void 0 : {
+									start: () => {
+										workspaceDropCommitted.current = false;
+										setWorkspaceDrag({
+											workspaceId,
+											over: null
+										});
+									},
+									end: () => {
+										if (workspaceDrag?.over !== null && workspaceDrag?.over !== void 0) commitWorkspaceDrag(workspaceDrag, workspaceDrag.over);
+										else setWorkspaceDrag(null);
+										workspaceDropCommitted.current = false;
+									}
+								};
+								const hoverWorkspace = workspaceId === void 0 ? void 0 : (half) => {
+									setWorkspaceDrag((active) => active === null ? active : {
+										...active,
+										over: {
+											id: workspaceId,
+											half
+										}
+									});
+								};
+								const dropWorkspace = workspaceId === void 0 ? void 0 : (half) => {
+									if (workspaceDrag === null) return;
+									commitWorkspaceDrag(workspaceDrag, {
+										id: workspaceId,
+										half
+									});
+								};
+								const sessionDrag = (accountKey, node) => ({
+									start: () => {
+										sessionDropCommitted.current = false;
+										setDrag({
+											accountKey,
+											sessionId: node.id,
+											over: null
+										});
+									},
+									active: drag !== null && drag.accountKey === accountKey,
+									marker: drag !== null && drag.accountKey === accountKey && drag.over?.id === node.id ? drag.over.half : null,
+									hover: (half) => {
+										setDrag((d) => d === null ? d : {
+											...d,
+											over: {
+												id: node.id,
+												half
+											}
+										});
+									},
+									drop: (half) => {
+										if (drag === null) return;
+										commitSessionDrag(drag, {
+											id: node.id,
+											half
+										});
+									},
+									end: () => {
+										if (drag?.over !== null && drag?.over !== void 0) commitSessionDrag(drag, drag.over);
+										else setDrag(null);
+										sessionDropCommitted.current = false;
+									}
+								});
+								return (0, react_jsx_runtime.jsxs)("div", {
+									className: clsx(WorkspaceBrowser_module_css_default.groupSection, workspaceMarker === "before" && WorkspaceBrowser_module_css_default.workspaceDropBefore, workspaceMarker === "after" && WorkspaceBrowser_module_css_default.workspaceDropAfter),
+									onDragOver: workspaceDrag === null || hoverWorkspace === void 0 ? void 0 : (e) => {
+										e.preventDefault();
+										e.dataTransfer.dropEffect = "move";
+										hoverWorkspace(workspaceGroupHalf(e));
+									},
+									onDrop: workspaceDrag === null || dropWorkspace === void 0 ? void 0 : (e) => {
+										e.preventDefault();
+										dropWorkspace(workspaceGroupHalf(e));
+									},
+									children: [
+										(0, react_jsx_runtime.jsx)(ProjectRowItem, {
+											group,
+											t,
+											// 0.3.0: ProjectRow now needs the runtime access/context-menu props
+											// that the official SessionTree forwards to every project row.
+											home,
+											newShortcut: shortcuts.find((row) => row.id === "session.new"),
+											useWorkspaceAccess,
+											renderFactorySlot,
+											useContextMenu,
+											useContextMenuOpener,
+											containsCurrentDescendant: currentAncestors.has(group.key),
+											onToggle: () => {
+												if (group.expanded) wtpResetSessionsLimit(group.key);
+												setGroupExpanded(group.key, !group.expanded);
+											},
+											onCreate: () => {
+												setGroupExpanded(group.key, true);
+												// 主目录「＋」：git 项目 → 创建分支/工作树弹窗；
+												// 非 git 工作区 → 二选一弹窗（初始化 git / 创建会话）。
+												if (repo !== void 0) {
+													wtp.setDialog({ type: "branch", repo });
+												} else if (group.workspaceId !== void 0) {
+													wtp.setDialog({
+														type: "new",
+														workspace: { workspaceId: group.workspaceId, label: group.label, path: group.cwd }
+													});
+												}
+											},
+											drag: workspaceDragProps,
+											actions: group.workspaceId === void 0 ? void 0 : {
+												rename: () => {
+													if (group.workspaceId !== void 0) onRenameRequest(group.workspaceId, group.label);
+												},
+												delete: () => {
+													if (group.workspaceId !== void 0) onDeleteRequest(group.workspaceId, group.label);
+												}
+											}
+										}),
+										// 主工作树 (main)：仅 git 项目显示（用户按主目录选择）。
+										// 会话 = 官方工作区会话 ∪ /tree 主目录 cwd 匹配会话（保证注册丢失时仍显示）。
+										repo !== void 0 && group.expanded && (function () {
+											// 空白「新会话」行与已归档会话不展示（正在对话的除外）。
+											const blankOk = (n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id);
+											const official = group.sessions.filter(blankOk);
+											const all = [];
+											const seen = new Set();
+											for (const n of official) {
+												if (n !== void 0 && !seen.has(n.id)) { seen.add(n.id); all.push(n); }
+											}
+											for (const s of (repo.sessions || [])) {
+												const live = list.byId[s.id];
+												if (live !== void 0 && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
+											}
+											const overflow = all.length > COLLAPSED_SESSION_LIMIT ? {
+												expanded: wtpSessionsExpanded(group.key, all),
+												n: all.length - COLLAPSED_SESSION_LIMIT,
+												onToggle: () => wtpToggleSessions(group.key, all)
+											} : null;
+											const shown = overflow !== null && !overflow.expanded ? all.slice(0, COLLAPSED_SESSION_LIMIT) : all;
+											return (0, react_jsx_runtime.jsx)(__wtpWorktreeRow, {
+												name: t("wtp.main"),
+												path: repo.path,
+												createdAt: repo.createdAt ?? group.createdAt,
+												home,
+												rowKey: "main-" + group.key,
+												pill: repo.branch,
+												dirty: repo.dirty,
+												main: true,
+												onPillClick: () => wtp.setDialog({ type: "switch", repo }),
+												expanded: wtpExpanded["main-" + group.key] !== false,
+												onToggle: () => setWtpExpanded((v) => ({ ...v, ["main-" + group.key]: wtpExpanded["main-" + group.key] !== false ? false : true })),
+												sessions: shown,
+												overflow,
+												currentId: current,
+												now,
+												onOpen: open,
+												onRenameRequest: onSessionRenameRequest,
+												renderSlot,
+															renderFactorySlot,
+															useContextMenu,
+															useContextMenuOpener,
+															useSessionAccess,
+												dragFactory: sessionDrag,
+												accountKey: group.workspaceId,
+												onNewSession: () => {
+													// 自动展开主工作树行，让新会话立即可见。
+													setWtpExpanded((v) => ({ ...v, ["main-" + group.key]: true }));
+													startSession(group.workspaceId);
+												},
+												t
+											});
+										})(),
+										// 非 git 工作区/未分组：无 worktree UI，保持官方直挂渲染（空白新会话行隐藏）。
+										repo === void 0 && group.expanded && (wtpSessionsExpanded(group.key, group.sessions) ? group.sessions : group.sessions.slice(0, COLLAPSED_SESSION_LIMIT)).filter((node) => !(node.blank === true && node.id !== current)).map((node) => {
+											const sameGroupDrag = drag !== null && drag.accountKey === group.key;
+											return (0, react_jsx_runtime.jsx)(SessionNodeItem, {
+												node,
+												currentId: current,
+												now,
+												onOpen: open,
+												onRenameRequest: onSessionRenameRequest,
+												renderSlot,
+												renderFactorySlot,
+												useContextMenu,
+												useContextMenuOpener,
+												useSessionAccess,
+												home,
+												onReveal: node.id === revealSessionId ? revealSession : void 0,
+												drag: {
+													start: () => {
+														sessionDropCommitted.current = false;
+														setDrag({
+															accountKey: group.key,
+															sessionId: node.id,
+															over: null
+														});
+													},
+													active: sameGroupDrag,
+													marker: sameGroupDrag && drag.over?.id === node.id ? drag.over.half : null,
+													hover: (half) => {
+														setDrag((d) => d === null ? d : {
+															...d,
+															over: {
+																id: node.id,
+																half
+															}
+														});
+													},
+													drop: (half) => {
+														if (drag === null) return;
+														commitSessionDrag(drag, {
+															id: node.id,
+															half
+														});
+													},
+													end: () => {
+														if (drag?.over !== null && drag?.over !== void 0) commitSessionDrag(drag, drag.over);
+														else setDrag(null);
+														sessionDropCommitted.current = false;
+													}
+												},
+												t
+											}, node.id);
+										}),
+										repo === void 0 && group.sessions.length > COLLAPSED_SESSION_LIMIT && (0, react_jsx_runtime.jsx)("button", {
+											type: "button",
+											className: WorkspaceBrowser_module_css_default.sessionOverflowButton,
+											"aria-expanded": wtpSessionsExpanded(group.key, group.sessions),
+											onClick: () => {
+												wtpToggleSessions(group.key, group.sessions);
+											},
+											children: wtpSessionsExpanded(group.key, group.sessions) ? t("sessions.collapse") : t("sessions.expand", { n: group.sessions.length - COLLAPSED_SESSION_LIMIT })
+										}),
+										// 各 linked worktree：会话按 /tree 返回的目录会话 id 实时映射到官方 live 节点
+										// （无需注册为工作区；注册由用户点「+ 新会话」时按需触发）。
+										repo !== void 0 && group.expanded && (repo.worktrees || []).map((wt) => {
+											const wtKey = repo.name + "/" + wt.name;
+											const expandedWt = wtpExpanded[wtKey] !== false;
+											// 空白「新会话」行与已归档会话都不展示（正在对话的除外）。
+											const wtNodes = (wt.sessions || [])
+												.map((s) => list.byId[s.id])
+												.filter((n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id))
+													return (0, react_jsx_runtime.jsx)(__wtpWorktreeRow, {
+												name: wt.name,
+												path: wt.path,
+												rowKey: wtKey,
+												// 新宿主直接给 createdAt（未注册时退回目录创建时间）；
+												// 旧宿主没有该字段时再按 workspaceId 查注册工作区的 createdAt。
+												createdAt: wt.createdAt ?? (wt.workspaceId != null ? (workspaces.find((w) => w.workspaceId === wt.workspaceId) || {}).createdAt : void 0),
+												home,
+												pill: null,
+												dirty: wt.dirty,
+												expanded: expandedWt,
+												onToggle: () => setWtpExpanded((v) => ({ ...v, [wtKey]: expandedWt === true ? false : true })),
+												sessions: wtNodes,
+												overflow: null,
+												currentId: current,
+												now,
+												onOpen: open,
+												onRenameRequest: onSessionRenameRequest,
+												renderSlot,
+															renderFactorySlot,
+															useContextMenu,
+															useContextMenuOpener,
+															useSessionAccess,
+												dragFactory: sessionDrag,
+												accountKey: wt.workspaceId != null ? wt.workspaceId : null,
+												onNewSession: () => {
+													// 先自动展开该 worktree 行，让新会话立即可见；
+													// 已注册 → 直接开新会话，随后防抖刷新；
+													// 未注册 → 按需注册（用户显式操作），乐观更新本地 workspaceId 避免整树重载闪烁。
+													const start = (wid) => startSession(wid);
+													setWtpExpanded((v) => ({ ...v, [wtKey]: true }));
+													if (wt.workspaceId != null) {
+														start(wt.workspaceId);
+														wtp.reloadDebounced();
+														return;
+													}
+													wtp.setActionError(null);
+													wtp.api.registerWorktree(repo.name, wt.name).then((r) => {
+														if (r && r.error) throw new Error(r.error);
+														// 乐观更新：本地把该 worktree 的 workspaceId 置上，不整树重载。
+														wtp.setTree((prev) => ({
+															...prev,
+															repos: (prev.repos || []).map((rr) =>
+																rr.name === repo.name
+																	? {
+																		...rr,
+																		worktrees: (rr.worktrees || []).map((w) =>
+																			w.name === wt.name ? { ...w, workspaceId: r.workspaceId } : w
+																		),
+																	}
+																	: rr
+															),
+														}));
+														start(r.workspaceId);
+														wtp.reloadDebounced();
+													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
+												},
+												onDelete: () => {
+													if (window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
+														wtp.setActionError(null);
+														wtp.api.removeWorktree(repo.name, wt.name).then((r) => {
+															if (r && r.error) throw new Error(r.error);
+															wtp.reload();
+														}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
+													}
+												},
+												t
+											}, "wt-" + wtKey);
+										})
+									]
+								}, group.key);
+							})
+						]
+					}),
+					wtp.dialog !== null && (wtp.dialog.type === "branch"
+						? (0, react_jsx_runtime.jsx)(__wtpBranchDialog, {
+							repo: wtp.dialog.repo,
+							onClose: () => wtp.setDialog(null),
+							wtp,
+							t
+						})
+						: wtp.dialog.type === "switch"
+							? (0, react_jsx_runtime.jsx)(__wtpSwitchDialog, {
+								repo: wtp.dialog.repo,
+								onClose: () => wtp.setDialog(null),
+								wtp,
+								t
+							})
+							: wtp.dialog.type === "config"
+								? (0, react_jsx_runtime.jsx)(__wtpConfigDialog, {
+									config: wtp.config,
+									onClose: () => wtp.setDialog(null),
+									wtp,
+									t
+								})
+								: (0, react_jsx_runtime.jsx)(__wtpNewDialog, {
+									workspace: wtp.dialog.workspace,
+									onClose: () => wtp.setDialog(null),
+									wtp,
+									startSession,
+									t
+								})),
+					wtpGroupDialog !== null && (0, react_jsx_runtime.jsx)(__wtpGroupDialog, {
+						mode: wtpGroupDialog.mode,
+						group: wtpGroupDialog.group,
+						t,
+						onClose: () => setWtpGroupDialog(null),
+						onSave: wtpSaveGroup,
+						onDelete: wtpDeleteGroup
+					}),
+					(0, react_jsx_runtime.jsx)("span", { className: WorkspaceBrowser_module_css_default.fade })
+				]
+			})
+			});
+		}
+
+function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus,useSessionAccess,open,onSessionRenameRequest,usePanelInfo,setSessionOrder,workspaceReady,animationResetKey,revealSessionId,onSessionRevealed,renderSlot,renderFactorySlot,useContextMenuOpener,useContextMenu,home,t}){const revealSession=(0,react.useCallback)(node=>{onSessionRevealed(node.id)},[onSessionRevealed]);const panelActive=usePanelInfo(info=>info.activePanelId!==null);const statuses=useSessionStatus(s=>s);const rows=(0,react.useMemo)(()=>deriveFlat(list,sessionIds,rowState,statuses),[list,sessionIds,rowState,statuses]);const[drag,setDrag]=(0,react.useState)(null);const dropCommitted=(0,react.useRef)(false);useNativeDragAcceptance(drag!==null);const currentId=panelActive?void 0:currentRowSessionId(list);const commitDrag=(activeDrag,over)=>{if(dropCommitted.current)return;dropCommitted.current=true;setDrag(null);const nextOrder=sessionDragOrder(sessionIds,rows,activeDrag,over);if(nextOrder!==void 0)setSessionOrder(FLAT_SESSION_ORDER_KEY,nextOrder)};const now=Date.now();return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.HoverCardGroup,{className:clsx(WorkspaceBrowser_module_css_default.treeBody,WorkspaceBrowser_module_css_default.wide),children:(0,react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.AnimatedRows,{className:clsx(WorkspaceBrowser_module_css_default.list,WorkspaceBrowser_module_css_default.flatList),role:`tree`,label:t(`section.sessions`),rowKeys:rows.length===0?[`empty`]:rows.map(row=>`session:${row.id}`),ready:list.phase===`ready`&&workspaceReady&&drag===null,resetKey:animationResetKey,children:[rows.length===0&&(0,react_jsx_runtime.jsx)(EmptySessions,{rowState,onLeaveArchivedOnly,t}),rows.map(node=>{const active=drag!==null&&drag.pinned===node.pinned;const normalizeHalf=half=>node.blank?`after`:half;return(0,react_jsx_runtime.jsx)(SessionNodeItem,{node,currentId,now,onOpen:open,onRenameRequest:onSessionRenameRequest,renderSlot,renderFactorySlot,useContextMenu,useContextMenuOpener,onReveal:node.id===revealSessionId?revealSession:void 0,useSessionAccess,drag:{start:()=>{dropCommitted.current=false;setDrag({accountKey:FLAT_SESSION_ORDER_KEY,sessionId:node.id,pinned:node.pinned,over:null})},active,marker:active&&drag.over?.id===node.id?drag.over.half:null,hover:half=>{setDrag(current=>current===null?current:{...current,over:{id:node.id,half:normalizeHalf(half)}})},drop:half=>{if(drag!==null)commitDrag(drag,{id:node.id,half:normalizeHalf(half)})},end:claimed=>{if(!claimed&&drag?.over!==null&&drag?.over!==void 0)commitDrag(drag,drag.over);else setDrag(null);dropCommitted.current=false}},home,t},node.id)})]})})}function SearchResults({useSessions,useSessionStatus,open,onUnarchive,workspaces,archivedSessionIds,archivedFilter,query,remote,resultLimit,usePanelInfo,useSessionAccess,t}){const panelActive=usePanelInfo(info=>info.activePanelId!==null);const list=useSessions(s=>s);const statuses=useSessionStatus(s=>s);const currentRemote=remote.query===query?remote:{query,status:`loading`,items:[],hasMore:false};const[built,setBuilt]=(0,react.useState)(()=>({list,workspaces,archivedSessionIds,archivedFilter,index:sessionSearchIndex(list,workspaces,archivedSessionIds,archivedFilter)}));let index=built.index;if(built.list!==list||built.workspaces!==workspaces||built.archivedSessionIds!==archivedSessionIds||built.archivedFilter!==archivedFilter){index=sessionSearchIndex(list,workspaces,archivedSessionIds,archivedFilter,built.index);setBuilt({list,workspaces,archivedSessionIds,archivedFilter,index})}const results=(0,react.useMemo)(()=>deriveSearchResults(list,workspaces,query,archivedSessionIds,archivedFilter,statuses,currentRemote,resultLimit,index),[list,workspaces,query,archivedSessionIds,archivedFilter,statuses,currentRemote,resultLimit,index]);const pending=currentRemote.status===`loading`;const currentId=panelActive?void 0:currentRowSessionId(list);return(0,react_jsx_runtime.jsx)(`div`,{className:clsx(WorkspaceBrowser_module_css_default.treeBody,WorkspaceBrowser_module_css_default.wide),children:(0,react_jsx_runtime.jsxs)(`div`,{className:WorkspaceBrowser_module_css_default.list,children:[(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.searchTree,role:`tree`,"aria-label":t(`search.results.aria`),children:results.items.map(result=>(0,react_jsx_runtime.jsx)(SearchResultItem,{result,currentId,onOpen:open,onUnarchive,useSessionAccess,t},result.id))}),pending&&(0,react_jsx_runtime.jsx)(`div`,{role:`status`,"aria-label":t(`search.pending`),children:(results.items.length===0?[0,1]:[0]).map(i=>(0,react_jsx_runtime.jsxs)(`div`,{className:WorkspaceBrowser_module_css_default.skeletonRow,"aria-hidden":`true`,children:[(0,react_jsx_runtime.jsx)(`span`,{className:WorkspaceBrowser_module_css_default.skeletonDot}),(0,react_jsx_runtime.jsxs)(`span`,{className:WorkspaceBrowser_module_css_default.skeletonBars,children:[(0,react_jsx_runtime.jsx)(`span`,{className:WorkspaceBrowser_module_css_default.skeletonBar}),(0,react_jsx_runtime.jsx)(`span`,{className:clsx(WorkspaceBrowser_module_css_default.skeletonBar,WorkspaceBrowser_module_css_default.skeletonBarWide)})]})]},i))}),!pending&&results.items.length===0&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.empty,children:t(`search.noMatches`)}),results.hasMore&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.searchStatus,children:t(`search.hasMore`,{n:resultLimit})})]})})}function WorkspaceBrowser({wide,usePanelInfo,expandSidebar,useSectionScroller,useSessions,useSessionStatus,useSessionAccess,useWorkspaceAccess,useWorkspaces,useStore,actions,startSession,open,requestSessionRename,notifyArchivedNotOpenable,renameWorkspace,useWorkspaceActionRequest,settleWorkspaceAction,deleteWorkspace,insertWorkspaceBefore,unarchiveSession,createWorkspace,searchSessions,searchResultLimit,useDirectoryFlow,useHostInfo,useShortcuts,useWorkspaceShortcuts,requestSearch,requestAddWorkspace,closeAddWorkspace,setDirectoryBusy,renderSlot,renderFactorySlot,useContextMenuOpener,useContextMenu,t}){const home=useHostInfo(info=>info.home);const shortcuts=useShortcuts(rows=>rows);const searchShortcut=shortcuts.find(row=>row.id===`session.search`);const addShortcut=shortcuts.find(row=>row.id===`workspace.add`);const shortcutState=useWorkspaceShortcuts(state=>state);const list=useSessions(state=>state);const storedWorkspaces=useWorkspaces(state=>state.items);const defaultWorkspaceName=t(`workspace.defaultName`);const workspaces=(0,react.useMemo)(()=>storedWorkspaces.map(workspace=>({...workspace,title:workspaceDisplayTitle(workspace.title,defaultWorkspaceName)})),[storedWorkspaces,defaultWorkspaceName]);const workspacePhase=useWorkspaces(state=>state.phase);const workspaceStreamState=useWorkspaces(state=>state.state);const archivedSessionIds=useWorkspaces(state=>state.archivedSessionIds);const pinnedSessionIds=useWorkspaces(state=>state.pinnedSessionIds);const directoryFlowAvailable=useDirectoryFlow(occupied=>occupied);const groupBy=useStore(s=>s.groupBy);const orderBy=useStore(s=>s.orderBy);const archivedFilter=useStore(s=>s.archivedFilter??`default`);const groupExpansion=useStore(s=>s.groupExpansion);const sessionOrderByAccount=useStore(s=>s.sessionOrderByAccount);const guardedOpen=(0,react.useCallback)(sessionId=>{if(archivedSessionIds.includes(sessionId)){notifyArchivedNotOpenable();return}open(sessionId)},[archivedSessionIds,notifyArchivedNotOpenable,open]);const leaveArchivedOnly=(0,react.useCallback)(()=>{actions.setArchivedFilter(`default`)},[actions]);const workspaceReady=workspacePhase===`ready`&&workspaceStreamState!==`loading`;const currentRowId=currentRowSessionId(list);const currentBlank=currentRowId!==void 0&&list.byId[currentRowId]?.blank===true?currentRowId:void 0;const ungroupedMemberIds=(0,react.useMemo)(()=>{const accounted=new Set(workspaces.flatMap(workspace=>workspace.sessionIds));return list.ids.filter(id=>list.byId[id]!==void 0&&!accounted.has(id))},[list,workspaces]);const orderState=(0,react.useMemo)(()=>({pinnedSessionIds,archivedSessionIds}),[archivedSessionIds,pinnedSessionIds]);const rowState=(0,react.useMemo)(()=>({...orderState,archivedFilter}),[orderState,archivedFilter]);const flatMemberIds=(0,react.useMemo)(()=>sessionMemberIds(list),[list]);const orderedWorkspaces=(0,react.useMemo)(()=>workspaces.map(workspace=>{const memberIds=workspace.sessionIds;const baseOrder=orderBy===`updated`?orderByRecency(memberIds,list.byId):reconcileManualOrder(memberIds,sessionOrderByAccount[workspace.workspaceId],list.byId,orderState);return{...workspace,sessionIds:pinCurrentBlank(baseOrder,currentBlank!==void 0&&memberIds.includes(currentBlank)?currentBlank:void 0)}}),[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,workspaces]);const orderedUngroupedSessionIds=(0,react.useMemo)(()=>{return pinCurrentBlank(orderBy===`updated`?orderByRecency(ungroupedMemberIds,list.byId):reconcileManualOrder(ungroupedMemberIds,sessionOrderByAccount[``],list.byId,orderState),currentBlank!==void 0&&ungroupedMemberIds.includes(currentBlank)?currentBlank:void 0)},[currentBlank,list.byId,orderBy,orderState,sessionOrderByAccount,ungroupedMemberIds]);const orderedFlatSessionIds=(0,react.useMemo)(()=>{return pinCurrentBlank(orderBy===`updated`?orderByRecency(flatMemberIds,list.byId):reconcileManualOrder(flatMemberIds,sessionOrderByAccount[FLAT_SESSION_ORDER_KEY],list.byId,orderState),currentBlank!==void 0&&flatMemberIds.includes(currentBlank)?currentBlank:void 0)},[currentBlank,flatMemberIds,list.byId,orderBy,orderState,sessionOrderByAccount]);const activeSessionOrders=(0,react.useMemo)(()=>Object.fromEntries([...orderedWorkspaces.map(workspace=>[workspace.workspaceId,workspace.sessionIds]),[``,orderedUngroupedSessionIds],[FLAT_SESSION_ORDER_KEY,orderedFlatSessionIds]]),[orderedFlatSessionIds,orderedUngroupedSessionIds,orderedWorkspaces]);(0,react.useEffect)(()=>{if(workspacePhase!==`ready`)return;actions.retainAccountKeys([``,FLAT_SESSION_ORDER_KEY,...workspaces.map(workspace=>workspace.workspaceId)])},[actions.retainAccountKeys,workspacePhase,workspaces]);(0,react.useEffect)(()=>{if(list.phase!==`ready`||workspaceReady||orderBy!==`manual`||currentBlank===void 0)return;const changed={};for(const[key,ids]of Object.entries(activeSessionOrders)){if(key!==`__flat_session_order__`&&workspacePhase!==`ready`)continue;const saved=sessionOrderByAccount[key]??[];if(ids[0]!==currentBlank||saved[0]===currentBlank)continue;changed[key]=[currentBlank,...saved.filter(id=>id!==currentBlank)]}if(Object.keys(changed).length>0)actions.syncSessionOrders(changed)},[actions.syncSessionOrders,activeSessionOrders,currentBlank,list.phase,orderBy,sessionOrderByAccount,workspacePhase,workspaceReady]);(0,react.useEffect)(()=>{if(list.phase!==`ready`||!workspaceReady||orderBy!==`manual`||currentBlank===void 0)return;if(Object.entries(activeSessionOrders).some(([key,ids])=>ids[0]===currentBlank&&sessionOrderByAccount[key]?.[0]!==currentBlank))actions.syncSessionOrders(activeSessionOrders)},[actions.syncSessionOrders,activeSessionOrders,currentBlank,list.phase,orderBy,sessionOrderByAccount,workspaceReady]);const saveSessionOrder=(0,react.useCallback)((accountKey,order)=>{actions.setSessionOrder(accountKey,order,activeSessionOrders)},[actions,activeSessionOrders]);const[query,setQuery]=(0,react.useState)(``);const[searchExpanded,setSearchExpanded]=(0,react.useState)(false);const[searchSpacingMotionEnabled,setSearchSpacingMotionEnabled]=(0,react.useState)(false);const[searchOnExpand,setSearchOnExpand]=(0,react.useState)(false);const[lastSearchRequest,setLastSearchRequest]=(0,react.useState)(0);if(lastSearchRequest!==shortcutState.searchRequest){setLastSearchRequest(shortcutState.searchRequest);if(shortcutState.searchRequest!==0){setSearchExpanded(true);setSearchSpacingMotionEnabled(wide);if(!wide)setSearchOnExpand(true)}}if(!wide&&searchSpacingMotionEnabled)setSearchSpacingMotionEnabled(false);const changeSearchExpanded=(0,react.useCallback)(expanded=>{setSearchSpacingMotionEnabled(wide);setSearchExpanded(expanded)},[wide]);const[revealSessionId,setRevealSessionId]=(0,react.useState)(void 0);const normalizedQuery=sanitizeSearchQuery(query).trim();const[remoteSearch,setRemoteSearch]=(0,react.useState)({query:``,status:`idle`,items:[],hasMore:false});const searchRoot=(0,react.useRef)(null);const searchInput=(0,react.useRef)(null);const{bindScrollerRef}=useSectionScroller();const focusSearch=(0,react.useCallback)(()=>{searchInput.current?.focus({preventScroll:true})},[]);const wsPickerOpen=shortcutState.addRequested;const wsPlusRef=(0,react.useRef)(null);const workspaceActionRequest=useWorkspaceActionRequest(value=>value);const openSearchResult=(0,react.useCallback)(sessionId=>{if(archivedSessionIds.includes(sessionId)){notifyArchivedNotOpenable();return}setRevealSessionId(sessionId);setQuery(``);changeSearchExpanded(false);open(sessionId)},[archivedSessionIds,changeSearchExpanded,notifyArchivedNotOpenable,open]);const acknowledgeSessionReveal=(0,react.useCallback)(sessionId=>{setRevealSessionId(current=>current===sessionId?void 0:current)},[]);(0,react.useEffect)(()=>{if(normalizedQuery!==``)setRevealSessionId(void 0)},[normalizedQuery]);(0,react.useEffect)(()=>{if(wide&&searchOnExpand){const timer=window.setTimeout(()=>{focusSearch();setSearchOnExpand(false)},EXPAND_SLIDE_MS);return()=>{window.clearTimeout(timer)}}},[wide,searchOnExpand,focusSearch]);(0,react.useEffect)(()=>{if(shortcutState.searchRequest===0)return;closeAddWorkspace();if(!wide||searchInput.current?.closest(`[inert]`)){setSearchOnExpand(true);expandSidebar()}else focusSearch()},[shortcutState.searchRequest,focusSearch]);(0,react.useEffect)(()=>{if(!wide||!searchExpanded||searchOnExpand)return;focusSearch()},[wide,searchExpanded,searchOnExpand,focusSearch]);(0,react.useEffect)(()=>{if(!wide||!searchExpanded||searchOnExpand)return;const onClick=event=>{if(searchRoot.current?.contains(event.target)===true)return;searchInput.current?.blur();if(normalizedQuery!==``)return;changeSearchExpanded(false)};document.addEventListener(`click`,onClick);return()=>{document.removeEventListener(`click`,onClick)}},[normalizedQuery,wide,searchExpanded,searchOnExpand]);(0,react.useEffect)(()=>{if(normalizedQuery===``){setRemoteSearch({query:``,status:`idle`,items:[],hasMore:false});return}const controller=new AbortController;setRemoteSearch({query:normalizedQuery,status:`loading`,items:[],hasMore:false});const timer=window.setTimeout(()=>{searchSessions(normalizedQuery,controller.signal).then(result=>{if(controller.signal.aborted)return;setRemoteSearch({query:normalizedQuery,status:`ready`,items:result.items,hasMore:result.hasMore})}).catch(()=>{if(controller.signal.aborted)return;setRemoteSearch({query:normalizedQuery,status:`error`,items:[],hasMore:false})})},SEARCH_DEBOUNCE_MS);return()=>{window.clearTimeout(timer);controller.abort()}},[normalizedQuery,searchSessions]);const onSessionUnarchive=(0,react.useCallback)(sessionId=>{unarchiveSession(sessionId).catch(reason=>{console.warn(`session unarchive rejected:`,reason)})},[unarchiveSession]);const pickOrder=(0,react.useCallback)(mode=>{actions.setOrderBy(mode,activeSessionOrders)},[actions,activeSessionOrders]);const renderDirectoryFlow=(0,react.useCallback)(owner=>renderSlot(`sidebar.workspaces.directoryFlow`,owner),[renderSlot]);const pickWorkspace=(0,react.useCallback)(workspaceId=>{closeAddWorkspace();startSession(workspaceId,{clearPreviousDraft:false})},[closeAddWorkspace,startSession]);const closePicker=(0,react.useCallback)(()=>{closeAddWorkspace()},[closeAddWorkspace]);return(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(WorkspaceBrowser_module_css_default.root,!wide&&WorkspaceBrowser_module_css_default.rail),children:[(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(WorkspaceBrowser_module_css_default.sectionHeader,wide&&searchSpacingMotionEnabled&&WorkspaceBrowser_module_css_default.searchSpacingMotion),"data-sidebar-workspace-header":``,children:[wide&&(0,react_jsx_runtime.jsx)(`span`,{className:clsx(WorkspaceBrowser_module_css_default.sectionLabel,WorkspaceBrowser_module_css_default.wide,searchExpanded&&WorkspaceBrowser_module_css_default.sectionLabelHidden),children:groupBy===`flat`?t(`section.sessions`):null}),wide&&(0,react_jsx_runtime.jsx)(`div`,{className:clsx(WorkspaceBrowser_module_css_default.searchSlot,searchExpanded&&WorkspaceBrowser_module_css_default.searchSlotExpanded),children:(0,react_jsx_runtime.jsxs)(`div`,{ref:searchRoot,className:clsx(WorkspaceBrowser_module_css_default.search,searchExpanded&&WorkspaceBrowser_module_css_default.searchExpanded),onClick:()=>{closeAddWorkspace();changeSearchExpanded(true);focusSearch()},children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`search`),shortcutKeys:searchShortcut?.keys,side:`bottom`,delayMs:500,disabled:searchExpanded,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:WorkspaceBrowser_module_css_default.searchButton,"aria-label":t(`search.sessions.aria`),"aria-keyshortcuts":searchShortcut?.aria,"aria-expanded":searchExpanded,onClick:()=>{requestSearch()},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconSearchOutlineRegular,{size:searchExpanded?11:14})})}),(0,react_jsx_runtime.jsx)(`input`,{ref:searchInput,className:WorkspaceBrowser_module_css_default.searchInput,type:`text`,placeholder:t(`search.placeholder`),maxLength:SEARCH_QUERY_MAX_CODE_UNITS,value:query,tabIndex:searchExpanded?0:-1,onChange:e=>{setQuery(sanitizeSearchQuery(e.target.value))},onKeyDown:e=>{if(e.key!==`Escape`)return;setQuery(``);changeSearchExpanded(false)}}),searchExpanded&&(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:WorkspaceBrowser_module_css_default.clearButton,"aria-label":t(`search.clear`),onClick:e=>{e.stopPropagation();setQuery(``);changeSearchExpanded(false)},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconCloseFillRegular,{})})]})}),(0,react_jsx_runtime.jsxs)(`div`,{className:clsx(WorkspaceBrowser_module_css_default.headerActions,wide&&searchExpanded&&WorkspaceBrowser_module_css_default.headerActionsHidden),children:[wide&&(0,react_jsx_runtime.jsx)(__wtpCollapseAllButton,{t}),wide&&(0,react_jsx_runtime.jsx)(ViewOptionsMenu,{groupBy,orderBy,archivedFilter,onGroupPick:actions.setGroupBy,onOrderPick:pickOrder,onArchivedFilterPick:actions.setArchivedFilter,t}),directoryFlowAvailable&&(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`workspace.add`),shortcutKeys:addShortcut?.keys,side:`bottom`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{ref:wsPlusRef,type:`button`,className:WorkspaceBrowser_module_css_default.iconButton,"aria-label":t(`workspace.add`),"aria-keyshortcuts":addShortcut?.aria,onClick:()=>{requestAddWorkspace()},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconProjectAddOutlineRegular,{size:wide?16:18})})})]}),(0,react_jsx_runtime.jsx)(WorkspacePickFlow,{t,open:wsPickerOpen,anchorRef:wsPlusRef,useWorkspaces,createWorkspace,useDirectoryFlow,renderDirectoryFlow,addOnly:true,onBusyChange:setDirectoryBusy,side:`right`,onPick:pickWorkspace,onClose:closePicker})]}),!wide&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.search,children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(`search`),shortcutKeys:searchShortcut?.keys,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:WorkspaceBrowser_module_css_default.searchButton,"aria-label":t(`search.sessions.aria`),"aria-keyshortcuts":searchShortcut?.aria,onClick:()=>{requestSearch()},children:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconSearchOutlineRegular,{size:18})})})}),(0,react_jsx_runtime.jsx)(`div`,{ref:wide?bindScrollerRef:void 0,className:WorkspaceBrowser_module_css_default.listArea,"data-sidebar-list-area":``,children:wide&&(normalizedQuery!==``?(0,react_jsx_runtime.jsx)(SearchResults,{usePanelInfo,useSessionAccess,useSessions,useSessionStatus,open:openSearchResult,onUnarchive:onSessionUnarchive,workspaces,archivedSessionIds,archivedFilter,query:normalizedQuery,remote:remoteSearch,resultLimit:searchResultLimit,t}):groupBy===`flat`?(0,react_jsx_runtime.jsx)(FlatList,{useSessionAccess,usePanelInfo,list,sessionIds:orderedFlatSessionIds,rowState,onLeaveArchivedOnly:leaveArchivedOnly,workspaceReady,animationResetKey:`${groupBy}/${orderBy}/${archivedFilter}`,useSessionStatus,open:guardedOpen,onSessionRenameRequest:requestSessionRename,renderSlot,renderFactorySlot,useContextMenu,useContextMenuOpener,setSessionOrder:saveSessionOrder,revealSessionId,onSessionRevealed:acknowledgeSessionReveal,home,t}):(0,react_jsx_runtime.jsx)(SessionTree,{useSessionAccess,useWorkspaceAccess,usePanelInfo,list,shortcuts,useSessionStatus,onSessionRenameRequest:requestSessionRename,renderSlot,renderFactorySlot,useContextMenu,useContextMenuOpener,workspaces:orderedWorkspaces,ungroupedSessionIds:orderedUngroupedSessionIds,workspaceReady,nestWorkspaces:groupBy===`workspace-tree`,animationResetKey:`${groupBy}/${orderBy}/${archivedFilter}`,groupExpansion,setGroupExpanded:actions.setGroupExpanded,setSessionOrder:saveSessionOrder,rowState,onLeaveArchivedOnly:leaveArchivedOnly,startSession,open:guardedOpen,insertWorkspaceBefore,revealSessionId,onSessionRevealed:acknowledgeSessionReveal,home,t}))}),workspaceActionRequest!==null&&(0,react_jsx_runtime.jsx)(WorkspaceDialogs,{request:workspaceActionRequest,workspaces,renameWorkspace,deleteWorkspace,settleWorkspaceAction,t},`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`)]})}function ArchiveSessionRowButton({sessionId,useArchived,useSessionAccess,archiveSession,unarchiveSession,t}){const archived=useArchived(set=>set.has(sessionId));if(!useSessionAccess(sessionId,archived?`workspace/unarchiveSession`:`workspace/archiveSession`))return null;return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(archived?`actions.unarchive`:`actions.archive`),side:`bottom`,align:`end`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:Rows_module_css_default.iconButton,"aria-label":t(archived?`menu.unarchiveSession`:`menu.archiveSession`),onClick:()=>{(archived?unarchiveSession:archiveSession)(sessionId)},children:archived?(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconUnarchiveOutlineRegular,{size:14}):(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveOutlineRegular,{size:14})})})}function SessionArchiveConfirmDialog({useArchiveRequest,settleSessionArchive,stopAndArchiveSession,t}){const request=useArchiveRequest(pending=>pending);if(request===null)return null;return(0,react_jsx_runtime.jsx)(ArchiveConfirmForm,{request,stopAndArchiveSession,onSettle:settleSessionArchive,t},request.sessionId)}function ArchiveConfirmForm({request,stopAndArchiveSession,onSettle,t}){const[archiving,setArchiving]=(0,react.useState)(false);const[error,setError]=(0,react.useState)(null);const close=(0,react.useCallback)(()=>{if(archiving)return;onSettle()},[archiving,onSettle]);const confirm=(0,react.useCallback)(()=>{setArchiving(true);setError(null);stopAndArchiveSession(request.sessionId).then(()=>{setArchiving(false);onSettle()}).catch(reason=>{setArchiving(false);setError(reason instanceof Error?reason.message:String(reason))})},[onSettle,request.sessionId,stopAndArchiveSession]);return(0,react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.Modal,{open:true,onClose:close,closeLabel:t(`close`),title:t(`archive.confirm.title`),description:t(`archive.confirm.desc`,{title:request.displayTitle}),footer:(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,disabled:archiving,onClick:close,children:t(`cancel`)}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,className:WorkspaceBrowser_module_css_default.deleteAction,disabled:archiving,onClick:confirm,children:t(`archive.confirm.action`)})]}),children:[(0,react_jsx_runtime.jsx)(`ul`,{className:WorkspaceBrowser_module_css_default.archiveActivity,"aria-label":t(`archive.confirm.activity`),children:request.activity.map((entry,index)=>(0,react_jsx_runtime.jsx)(`li`,{children:activityLine(entry,t)},`${entry.kind}-${String(index)}`))}),archiving&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.deleteStatus,role:`status`,children:t(`archive.confirm.pending`)}),error!==null&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.renameError,role:`alert`,children:error})]})}function activityLine(entry,t){const items=entry.items??[];const n=items.length;const names=items.map(item=>item.label??item.id).join(t(`archive.confirm.listSeparator`));const plural=n===1?`one`:`other`;switch(entry.kind){case`turn`:return t(`archive.confirm.turn`);case`subagent`:return t(`archive.confirm.subagents.${plural}`,{n,names});case`job`:return t(`archive.confirm.jobs.${plural}`,{n,names});case`schedule`:return t(`archive.confirm.schedules.${plural}`,{n,names});default:return t(`archive.confirm.other.${plural}`,{kind:entry.kind,n})}}function derive(source,project){let seen;let value;return{getSnapshot:()=>{const snapshot=source.getSnapshot();if(value===void 0||snapshot!==seen){seen=snapshot;value=project(snapshot)}return value},subscribe:listener=>source.subscribe(listener)}}function registerSessionMenus(ctx,actions){const t=ctx.locale.bind(`workspace`);const register=(id,order,endpoints,resolve,sources=[])=>{ctx.effect(()=>ctx.contextMenus.register({id:`session.${id}`,target:`session`,order,observe:({sessionId})=>[ctx.workspaces.list,ctx.locale,...sources,...endpoints.map(action=>ctx.remoteAccess.source(`session`,sessionId,action))],resolve}),`ui-workspace: ${id} menu`)};const allowed=(target,action)=>ctx.remoteAccess.source(`session`,target.sessionId,action).getSnapshot();const archived=target=>ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(target.sessionId);register(`pin`,100,[`workspace/pinSession`,`workspace/unpinSession`],target=>{const pinned=ctx.workspaces.list.getSnapshot().pinnedSessionIds.includes(target.sessionId);if(archived(target)||!allowed(target,pinned?`workspace/unpinSession`:`workspace/pinSession`))return[];return[{id:`pin`,label:t(pinned?`menu.unpinSession`:`menu.pinSession`),icon:{key:pinned?`workspace.unpin`:`workspace.pin`},run:()=>{(pinned?actions.unpinSession:actions.pinSession)(target.sessionId)}}]});register(`rename`,200,[`session/rename`],target=>allowed(target,`session/rename`)?[{id:`rename`,label:t(`rename`),icon:{key:`workspace.rename`},commandId:`session.rename`,run:()=>{actions.requestSessionRename(target.sessionId,target.displayTitle)}}]:[]);register(`read-state`,250,[`sessionStatus/mark`],target=>{if(archived(target)||!allowed(target,`sessionStatus/mark`))return[];const status=ctx.uiSession.sessionStatus;const unread=status.getSnapshot().get(target.sessionId)?.completionUnread===true;return[{id:`mark`,label:t(unread?`menu.markRead`:`menu.markUnread`),icon:{key:unread?`workspace.markRead`:`workspace.markUnread`},commandId:`session.toggleRead`,disabled:!status.readingReady.getSnapshot(),run:()=>{actions.markSession(target.sessionId,!unread)}}]},[ctx.uiSession.sessionStatus,ctx.uiSession.sessionStatus.readingReady]);register(`fork`,300,[`session/fork`],target=>allowed(target,`session/fork`)?[{id:`fork`,label:t(`menu.fork`),icon:{key:`workspace.fork`},commandId:`session.fork`,run:()=>{actions.forkSession(target.sessionId)}}]:[]);const copyId=(sessionId,separatorBefore)=>({id:`copy`,label:t(`menu.sessionId`),icon:{key:`workspace.copy`},separatorBefore,run:()=>actions.copySessionId(sessionId)});register(`id`,450,[],target=>[copyId(target.sessionId,true)]);ctx.effect(()=>ctx.contextMenus.register({id:`session.id`,target:`sessionHeader`,order:200,observe:()=>[ctx.locale],resolve:({sessionId})=>[copyId(sessionId,false)]}),`ui-workspace: header id menu`);register(`archive`,600,[`workspace/archiveSession`,`workspace/unarchiveSession`],target=>{const restoring=archived(target);if(!allowed(target,restoring?`workspace/unarchiveSession`:`workspace/archiveSession`))return[];return[{id:`archive`,label:t(restoring?`menu.unarchiveSession`:`menu.archiveSession`),icon:{key:restoring?`workspace.unarchive`:`workspace.archive`},separatorBefore:true,afterContent:true,...restoring?{}:{commandId:`session.archive`},run:()=>{(restoring?actions.unarchiveSession:actions.archiveSession)(target.sessionId)}}]})}function usePinState({sessionId,usePinned,useArchived,useSessionAccess}){const pinned=usePinned(set=>set.has(sessionId));return{pinned,archived:useArchived(archived=>archived.has(sessionId)),allowed:useSessionAccess(sessionId,pinned?`workspace/unpinSession`:`workspace/pinSession`)}}function PinSessionRowButton(props){const{sessionId,pinSession,unpinSession,t}=props;const{pinned,archived,allowed}=usePinState(props);if(archived||!allowed)return null;return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip,{label:t(pinned?`actions.unpin`:`actions.pin`),side:`bottom`,align:`end`,delayMs:500,portal:true,children:(0,react_jsx_runtime.jsx)(`button`,{type:`button`,className:clsx(Rows_module_css_default.iconButton,pinned&&Rows_module_css_default.pinnedAction),"aria-label":t(pinned?`menu.unpinSession`:`menu.pinSession`),onClick:()=>{(pinned?unpinSession:pinSession)(sessionId)},children:pinned?(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconPinFillRegular,{size:14}):(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconPinOutlineRegular,{size:14})})})}function SessionRenameDialog({useRenameRequest,settleSessionRename,renameSession,t}){const request=useRenameRequest(pending=>pending);if(request===null)return null;return(0,react_jsx_runtime.jsx)(RenameForm,{request,renameSession,onSettle:settleSessionRename,t},request.sessionId)}function RenameForm({request,renameSession,onSettle,t}){const[draft,setDraft]=(0,react.useState)(request.currentTitle);const[renaming,setRenaming]=(0,react.useState)(false);const[error,setError]=(0,react.useState)(null);const composingRef=(0,react.useRef)(false);const trimmed=draft.trim();const blocked=renaming||trimmed===``;const close=(0,react.useCallback)(()=>{if(renaming)return;onSettle()},[onSettle,renaming]);const confirm=(0,react.useCallback)(()=>{if(blocked)return;setRenaming(true);setError(null);renameSession(request.sessionId,trimmed).then(()=>{setRenaming(false);onSettle()}).catch(reason=>{setRenaming(false);setError(reason instanceof Error?reason.message:String(reason))})},[blocked,onSettle,renameSession,request.sessionId,trimmed]);return(0,react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.Modal,{open:true,onClose:close,closeLabel:t(`close`),title:t(`rename.session.title`),footer:(0,react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment,{children:[(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`outline`,disabled:renaming,onClick:close,children:t(`cancel`)}),(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button,{variant:`primary`,disabled:blocked,onClick:confirm,children:t(`rename`)})]}),children:[(0,react_jsx_runtime.jsx)(`input`,{className:WorkspaceBrowser_module_css_default.renameInput,value:draft,"aria-label":t(`field.sessionName`),"data-modal-autofocus":true,disabled:renaming,onFocus:e=>{e.target.select()},onChange:e=>{setDraft(e.target.value);setError(null)},onCompositionStart:()=>{composingRef.current=true},onCompositionEnd:()=>{composingRef.current=false},onKeyDown:e=>{if(e.key===`Enter`&&!composingRef.current){e.preventDefault();confirm()}}}),error!==null&&(0,react_jsx_runtime.jsx)(`div`,{className:WorkspaceBrowser_module_css_default.renameError,role:`alert`,children:error})]})}function RowActionToast({useToast,dismissToast,renderSlot}){const notice=useToast(current=>current);if(notice===null)return null;return renderSlot(`workspace.toast`,{...notice,dismissToast},{entryKey:notice.kind})}function ToastEntry(props){const{dismissToast,display,t,renderFactorySlot,seq}=props;return renderFactorySlot(`workspace.toast.content`,{...display(props,t,dismissToast),seq,onDone:dismissToast})}function ArchiveToastEntry(props){const{dismissToast,display,filterAction,useStore,t,renderFactorySlot,seq}=props;const archivedVisible=useStore(state=>(state.archivedFilter??`default`)!=="default");const fields=display(props,t,dismissToast);return renderFactorySlot(`workspace.toast.content`,{...fields,actions:[...fields.actions??[],...archivedVisible?[]:[filterAction(props,t,dismissToast)]],seq,onDone:dismissToast})}function WorkspaceToast({seq,text,tone,holdMs,actions,onDone}){return(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Toast,{text,onDone,...tone===`success`?{tone:`success`}:{},...tone===`warning`?{icon:(0,react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconWarningOutlineRegular,{})}:{},...holdMs===void 0?{}:{holdMs},...actions===void 0?{}:{actions}},seq)}function registerToasts(ctx,viewStore,actions){const archiveInjected=()=>({display:(notice,t,dismiss)=>{switch(notice.kind){case`archived`:case`stoppedAndArchived`:return{text:notice.message??t(`toast.${notice.kind}`),tone:notice.tone??`success`,holdMs:6e3,actions:[{label:t(`toast.archivedUndo`),onClick:()=>{dismiss();actions.undoArchive(notice.sessionId)}}]};case`workspaceSessionsArchived`:return{text:t(notice.count===1?`toast.workspaceSessionsArchived.one`:`toast.workspaceSessionsArchived.other`,{n:notice.count}),tone:`success`,holdMs:6e3};default:return assertNever$1(notice,`archive notice`)}},filterAction:(notice,t,dismiss)=>({prefix:t(notice.kind===`workspaceSessionsArchived`?`toast.workspaceSessionsArchivedFilter`:`toast.archivedOr`),label:t(`toast.archivedFilter`),onClick:()=>{dismiss();actions.showArchived()}})});ctx.slots.registerFactory({name:`workspace.toast.content`,scope:`root`},WorkspaceToast);ctx.slots.inject(`workspace.toast`,function*(){yield ctx.slots.register({name:`workspace.toast`,key:`readingFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.readingFailed`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`sessionIdCopied`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.sessionIdCopied`),tone:`success`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`sessionIdCopyFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.sessionIdCopyFailed`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`pinFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.pinFailed`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`unpinFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.unpinFailed`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`archivedNotOpenable`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.archivedNotOpenable`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`defaultWorkspaceFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`defaultWorkspace.failed`),tone:`warning`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`shortcutForkFailed`,locale:`workspace`,inject:()=>({display:(notice,t)=>({text:t(notice.reason===`unavailable`?`shortcut.noCompletedTurn`:`shortcut.forkFailed`),tone:`plain`})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`createFailed`,locale:`workspace`,inject:()=>({display:(notice,t)=>({text:t(`toast.createFailed`,{message:notice.message}),tone:`warning`,holdMs:6e3})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`forkRequiresOpen`,locale:`workspace`,inject:()=>({display:(notice,t,dismiss)=>({text:t(`toast.forkRequiresOpen`),tone:`warning`,holdMs:6e3,actions:[{label:t(`toast.openForkSource`),onClick:()=>{dismiss();actions.openForkSource(notice.sessionId)}}]})})},ToastEntry);for(const key of[`archived`,`stoppedAndArchived`,`workspaceSessionsArchived`])yield ctx.slots.register({name:`workspace.toast`,key,locale:`workspace`,store:viewStore,inject:archiveInjected},ArchiveToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`workspaceSessionsActive`,locale:`workspace`,inject:()=>({display:(notice,t)=>({text:t(notice.count===1?`toast.workspaceSessionsActive.one`:`toast.workspaceSessionsActive.other`,{n:notice.count}),tone:`warning`,holdMs:6e3})})},ToastEntry);yield ctx.slots.register({name:`workspace.toast`,key:`workspaceSessionsArchiveFailed`,locale:`workspace`,inject:()=>({display:(_notice,t)=>({text:t(`toast.workspaceSessionsArchiveFailed`),tone:`warning`})})},ToastEntry)})}const zh={"defaultWorkspace.failed":`无法创建默认工作区，请通过“选择工作区”选择文件夹`,"draft.workspaceRequired":`请先选择工作区`,"draft.initializationFailed":`暂时无法填入草稿，请稍后重试`,"group.ungrouped":`未分组`,"session.new":`新会话`,"session.untitled":`未命名`,"shortcut.noSession":`请先选择一个会话`,"shortcut.closeDialog":`请先关闭打开的对话框`,"shortcut.closePanel":`请先关闭打开的面板，返回会话`,"shortcut.archivedReading":`已归档的会话没有未读提醒`,"shortcut.toggleRead":`切换已读/未读`,"shortcut.readingUnavailable":`当前无法修改阅读状态，请刷新页面以重新连接`,"shortcut.noPicker":`目录选择器不可用`,"shortcut.directoryBusy":`正在选择或添加工作区`,"shortcut.noCompletedTurn":`当前会话没有已结束的轮次`,"shortcut.forkFailed":`无法分叉会话，请重试`,"section.workspaces":`工作区`,"section.sessions":`会话`,"viewOptions.label":`视图选项`,"groupBy.label":`分组方式`,"groupBy.workspace":`按工作区`,"groupBy.workspaceTree":`按工作区树`,"groupBy.flat":`单列表`,"orderBy.label":`排序方式`,"orderBy.manual":`手动排序`,"orderBy.updated":`最近更新`,"filterBy.label":`筛选会话`,"viewOptions.hideArchived":`隐藏已归档`,"viewOptions.showArchived":`全部对话（显示已归档）`,"viewOptions.onlyArchived":`仅显示已归档`,"sessions.expand":`展开其余 {n} 个会话`,"sessions.collapse":`收起`,"empty.none":`暂无会话`,"empty.noneArchived":`暂无已归档会话`,"empty.viewOthers":`查看其他会话`,"empty.noMatches":`无匹配结果`,"workspace.add":`添加工作区`,"search.sessions.aria":`搜索会话`,"search.placeholder":`搜索会话名称`,"search.clear":`清除搜索`,"search.results.aria":`搜索结果`,"search.pending":`正在搜索会话历史…`,"search.noMatches":`无匹配会话`,"search.hasMore":`仅显示前 {n} 条结果，请缩小搜索范围。`,"menu.addWorkspace":`添加工作区…`,"picker.loading":`正在加载工作区…`,"picker.search":`搜索工作区`,"picker.noResults":`未找到匹配的工作区`,"conflict.named":`已存在名为“{name}”的工作区。`,"folderError.title":`无法打开文件夹`,"folderError.retry":`重新选择`,"rename":`重命名`,"rename.workspace.title":`重命名工作区`,"rename.session.title":`重命名会话`,"field.workspaceName":`工作区名称`,"field.sessionName":`会话名称`,"delete.workspace":`删除工作区`,"delete.desc":`将把“{name}”从工作区列表中移除。文件夹与会话记录会保留，其会话将显示在“未分组”下。`,"delete.pending":`正在删除工作区…`,"menu.fork":`分叉会话`,"menu.archiveSession":`归档会话`,"menu.unarchiveSession":`取消归档`,"menu.archiveAllSessions":`归档所有会话`,"toast.workspaceSessionsArchived.one":`已归档 {n} 个会话`,"toast.workspaceSessionsArchived.other":`已归档 {n} 个会话`,"toast.workspaceSessionsArchivedFilter":`，可`,"toast.workspaceSessionsActive.one":`有 {n} 个会话正在执行任务，请先停止后重试`,"toast.workspaceSessionsActive.other":`有 {n} 个会话正在执行任务，请先停止后重试`,"toast.workspaceSessionsArchiveFailed":`归档失败，请稍后重试`,"menu.pinSession":`置顶会话`,"menu.unpinSession":`取消置顶`,"menu.sessionId":`复制 Session ID`,"toast.sessionIdCopied":`Session ID 已复制`,"toast.sessionIdCopyFailed":`复制失败，请重试`,"row.archived":`已归档`,"row.pinned":`已置顶`,"toast.archivedNotOpenable":`已归档对话暂时无法查看，请取消归档后查看`,"toast.archived":`会话已归档，可`,"toast.stoppedAndArchived":`已停止并归档，可`,"archive.confirm.title":`停止并归档此会话？`,"archive.confirm.desc":`“{title}”仍有正在进行的工作。归档会先停止这些工作；之后可在侧栏筛选“全部对话（显示已归档）”中恢复会话，被停止的工作不会自动继续。`,"archive.confirm.activity":`将被停止的工作`,"archive.confirm.turn":`进行中的回合`,"archive.confirm.subagents.one":`{n} 个运行中的子智能体：{names}`,"archive.confirm.subagents.other":`{n} 个运行中的子智能体：{names}`,"archive.confirm.jobs.one":`{n} 个后台任务：{names}`,"archive.confirm.jobs.other":`{n} 个后台任务：{names}`,"archive.confirm.schedules.one":`{n} 条定时提醒：{names}`,"archive.confirm.schedules.other":`{n} 条定时提醒：{names}`,"archive.confirm.other.one":`{n} 项其他工作（{kind}）`,"archive.confirm.other.other":`{n} 项其他工作（{kind}）`,"archive.confirm.listSeparator":`、`,"archive.confirm.action":`停止并归档`,"archive.confirm.pending":`正在停止并归档…`,"toast.archivedUndo":`撤销`,"toast.archivedOr":`或`,"toast.archivedFilter":`筛选已归档会话`,"toast.pinFailed":`置顶失败，请稍后重试`,"toast.unpinFailed":`取消置顶失败，请稍后重试`,"toast.createFailed":`新建会话失败：{message}`,"toast.forkRequiresOpen":`请先打开原会话完成迁移，再创建分支`,"toast.openForkSource":`打开原会话`,"sessions.count.one":`{n} 个会话`,"sessions.count.other":`{n} 个会话`,"actions.workspace.aria":`工作区“{name}”的操作`,"actions.session.aria":`会话“{name}”的操作`,"actions.archive":`归档会话`,"actions.unarchive":`取消归档`,"actions.pin":`置顶会话`,"actions.unpin":`取消置顶`,"actions.newSession":`新会话`,"actions.newSession.aria":`在“{name}”中新建会话`,"status.running":`进行中`,"status.subagentsRunning.one":`{n} 个子智能体运行中`,"status.subagentsRunning.other":`{n} 个子智能体运行中`,"status.idle":`空闲`,"status.waitingApproval":`等待审批`,"status.planReview":`计划待审`,"status.waitingAnswer":`等待回答`,"status.compact.approval":`待审批`,"status.compact.planReview":`计划待审`,"status.compact.answer":`待回答`,"status.unread":`未读`,"status.failed":`运行出错`,"menu.markRead":`标为已读`,"menu.markUnread":`标为未读`,"toast.readingFailed":`未能确认阅读状态，请重试`,"hover.created":`创建于 {time}`,"hover.copied":`已复制`,"date.ymd":`{y}年{m}月{d}日`,"time.now":`刚刚`,"time.minutes":`{n}分钟`,"time.hours":`{n}小时`,"time.days":`{n}天`,"time.months":`{n}个月`,"time.years":`{n}年`,"time.ago":`{t}前`,
+			"wtp.main": "主工作树",
+			"wtp.recent": "最近会话",
+			"wtp.pinned": "置顶",
+			"wtp.showMore": "显示更多（还有 {n} 条）",
+			"wtp.showLess": "收起",
+			"wtp.groups": "分组",
+			"wtp.newGroup": "新建分组",
+			"wtp.editGroup": "编辑分组",
+			"wtp.groupName": "分组名称",
+			"wtp.save": "保存",
+			"wtp.groupDelete": "删除分组",
+			"wtp.groupDeleteConfirm": "删除分组「{name}」？组内会话不会被删除。",
+			"wtp.groupEmpty": "组里还没有会话",
+			"wtp.groupsEmpty": "还没有分组",
+			"wtp.groupsUnavailable": "分组接口不可用：重启 dsh web 后生效",
+			"wtp.assignGroup": "加入分组",
+			"wtp.removeFromGroup": "移出分组",
+			"wtp.collapseAll": "收起全部",
+			"wtp.quickSession": "临时会话",
+			"wtp.quickSessionTooltip": "在 misc 工作区新建会话",
+			"wtp.quickSessionMissing": "未找到 misc 工作区（标题或目录名）",
+			"wtp.reveal": "在侧栏中定位",
+			"wtp.currentBranch": "当前分支",
+			"wtp.clean": "干净",
+			"wtp.dirty": "有改动",
+			"wtp.open": "打开",
+			"wtp.collapse": "收起",
+			"wtp.newSession": "+ 新会话",
+			"wtp.removeWorktree": "删除该 worktree",
+			"wtp.removeConfirm": "确定删除 worktree「{name}」？未提交的改动会丢失。",
+			"wtp.pickerOpen": "＋ 分支 → 创建 worktree",
+			"wtp.pickerClose": "－ 收起分支列表",
+			"wtp.noPendingBranches": "所有分支都已有 worktree",
+			"wtp.createWorktree": "创建 worktree",
+			"wtp.newBranchPlaceholder": "新分支名",
+			"wtp.failed": "操作失败：{msg}",
+			"wtp.addRepo": "＋ 添加 git 仓库",
+			"wtp.addRepoPrompt": "输入 git 仓库路径（将自动注册为工作区）",
+			"wtp.dialogBranchTitle": "创建 worktree —— {name}",
+			"wtp.dialogPickBranch": "选择已有分支：",
+			"wtp.dialogNewTitle": "新建 —— {name}",
+			"wtp.initGit": "初始化 git 并创建 worktree",
+			"wtp.createSessionHere": "在当前目录创建会话（暂无 git）",
+			"wtp.switchTitle": "切换主工作树分支 —— {name}",
+			"wtp.switchHint": "选择分支（已在 worktree 中检出的分支不可切）：",
+			"wtp.switchTo": "切换分支",
+			"wtp.switchNewBranchHint": "或新建分支并切换（不创建 worktree）：",
+			"wtp.createBranchSwitch": "创建分支",
+			"wtp.switchMain": "点击切换主工作树分支",
+			"wtp.close": "关闭",
+			"wtp.cancel": "取消",
+			"wtp.busyCreating": "创建中…",
+			"wtp.busyInit": "初始化中…",
+			"wtp.busySwitching": "切换中…",
+			"wtp.dirtyWarn": "主工作树有未提交改动，切换可能失败或被拒绝。",
+			"wtp.noSwitchTarget": "没有可切换的分支——其它分支都已在 worktree 中检出。",
+			"wtp.branchNameInvalid": "分支名不合法：不能含空格或 ..，请以字母或数字开头。",
+			"wtp.createBranchWorktree": "创建分支并开 worktree",
+			"wtp.newBranchHint": "或新建分支：",
+			"wtp.newDialogHint": "该目录还不是 git 仓库，选择如何继续：",
+			"wtp.initGitDesc": "初始化仓库，并为默认分支创建第一个 worktree（会写入文件系统）。",
+			"wtp.createSessionDesc": "不改动目录，只是普通会话（之后随时可初始化 git）。",
+			"wtp.configTitle": "工作树位置",
+			"wtp.configPickMode": "选择 worktree 存放位置：",
+			"wtp.configModeProject": "项目内（默认）",
+			"wtp.configModeSibling": "与主工作树同级",
+			"wtp.configModeGlobal": "自定义目录",
+			"wtp.configModeProjectHint": "每个 worktree 建在各自项目仓库内",
+			"wtp.configModeSiblingHint": "建在主工作树旁边的兄弟目录",
+			"wtp.configModeGlobalHint": "所有项目集中到一个路径下",
+			"wtp.configModeProjectDesc": "每个 worktree 建在各自项目主仓库内的 .dsh/workspaces 下，随项目走（建议把 .dsh/ 加入 .gitignore）。",
+			"wtp.configModeSiblingDesc": "每个 worktree 建在主工作树的同级目录，形如 <项目名>-<分支名>，例如 dsact-comic-detail-20260130-feature-login。",
+			"wtp.configModeGlobalDesc": "所有项目的 worktree 集中放到一个绝对路径下（如 ~/orca/workspaces）。",
+			"wtp.configPathPlaceholder": "绝对路径，例如 /Users/you/orca/workspaces",
+			"wtp.configPathRequired": "请填写全局目录的绝对路径",
+			"wtp.configSave": "保存",
+			"wtp.busySaving": "保存中…",
+			"wtp.configOpen": "更改存放位置",
+			"wtp.configLocProject": "存放位置：项目内 .dsh/workspaces",
+			"wtp.configLocSibling": "存放位置：与主工作树同级（<项目名>-<分支名>）",
+			"wtp.configLocGlobal": "存放位置：{path}/<项目>",
+			"wtp.migrateTitle": "检测到 {n} 个已有 worktree 需要迁移：",
+			"wtp.migrateConfirm": "确认迁移",
+			"wtp.migrateRunning": "迁移中…",
+			"wtp.migrateDone": "迁移完成（{ok}/{n}）",
+			"wtp.migrateSkip": "跳过（{reason}）",
+			"wtp.migrateActive": "有活跃会话",
+			"wtp.taskModeTitle": "创建 worktree 后",
+			"wtp.taskModeEnter": "当前会话进入（默认）",
+			"wtp.taskModeEnterHint": "保留当前对话和上下文，把工作目录切到新 worktree，不新建会话",
+			"wtp.taskModeNewSession": "新建会话",
+			"wtp.taskModeNewSessionHint": "保持当前会话不变，在 worktree 中另开会话并执行任务"};const en={"defaultWorkspace.failed":`Unable to create default workspace. Use Choose workspace to select a folder.`,"draft.workspaceRequired":`Choose a workspace first.`,"draft.initializationFailed":`Could not fill the draft. Please try again shortly.`,"group.ungrouped":`Ungrouped`,"session.new":`New Session`,"session.untitled":`Untitled`,"shortcut.noSession":`Select a session first`,"shortcut.closeDialog":`Close the open dialog first`,"shortcut.closePanel":`Close the open panel to return to the session`,"shortcut.archivedReading":`Archived sessions have no unread reminders`,"shortcut.toggleRead":`Toggle read/unread`,"shortcut.readingUnavailable":`Reading state is unavailable. Reload the page to reconnect.`,"shortcut.noPicker":`Directory picker unavailable`,"shortcut.directoryBusy":`Selecting or adding a workspace`,"shortcut.noCompletedTurn":`This session has no completed turn`,"shortcut.forkFailed":`Could not fork the session. Try again.`,"section.workspaces":`Workspaces`,"section.sessions":`Sessions`,"viewOptions.label":`View options`,"groupBy.label":`Group by`,"groupBy.workspace":`WorkSpace`,"groupBy.workspaceTree":`Workspace Tree`,"groupBy.flat":`In one list`,"orderBy.label":`Order by`,"orderBy.manual":`Manual`,"orderBy.updated":`Last updated`,"filterBy.label":`Filter sessions`,"viewOptions.hideArchived":`Hide archived`,"viewOptions.showArchived":`All conversations (show archived)`,"viewOptions.onlyArchived":`Archived only`,"sessions.expand":`Show {n} more sessions`,"sessions.collapse":`Show less`,"empty.none":`No sessions yet`,"empty.noneArchived":`No archived sessions yet`,"empty.viewOthers":`View other sessions`,"empty.noMatches":`No matches`,"workspace.add":`Add workspace`,"search.sessions.aria":`Search sessions`,"search.placeholder":`Search session names`,"search.clear":`Clear search`,"search.results.aria":`Search results`,"search.pending":`Searching session history…`,"search.noMatches":`No matching sessions`,"search.hasMore":`Showing the first {n} results. Narrow your search.`,"menu.addWorkspace":`Add workspace…`,"picker.loading":`Loading workspaces…`,"picker.search":`Search workspaces`,"picker.noResults":`No matching workspaces`,"conflict.named":`A workspace named “{name}” already exists.`,"folderError.title":`Couldn’t open folder`,"folderError.retry":`Choose again`,"rename":`Rename`,"rename.workspace.title":`Rename workspace`,"rename.session.title":`Rename session`,"field.workspaceName":`Workspace name`,"field.sessionName":`Session name`,"delete.workspace":`Delete workspace`,"delete.desc":`This removes “{name}” from the workspace list. The folder and session logs will be kept. Its sessions will appear under Ungrouped.`,"delete.pending":`Deleting workspace…`,"menu.fork":`Fork session`,"menu.archiveSession":`Archive session`,"menu.unarchiveSession":`Unarchive session`,"menu.archiveAllSessions":`Archive all sessions`,"toast.workspaceSessionsArchived.one":`Archived {n} session`,"toast.workspaceSessionsArchived.other":`Archived {n} sessions`,"toast.workspaceSessionsArchivedFilter":`. You can `,"toast.workspaceSessionsActive.one":`{n} session is still running. Stop it and try again.`,"toast.workspaceSessionsActive.other":`{n} sessions are still running. Stop them and try again.`,"toast.workspaceSessionsArchiveFailed":`Archive failed. Try again later.`,"menu.pinSession":`Pin session`,"menu.unpinSession":`Unpin session`,"menu.sessionId":`Copy Session ID`,"toast.sessionIdCopied":`Session ID copied`,"toast.sessionIdCopyFailed":`Copy failed. Try again.`,"row.archived":`Archived`,"row.pinned":`Pinned`,"toast.archivedNotOpenable":`Archived sessions cannot be opened. Unarchive it to view.`,"toast.archived":`Session archived. You can `,"toast.stoppedAndArchived":`Session stopped and archived. You can `,"archive.confirm.title":`Stop and archive this session?`,"archive.confirm.desc":`“{title}” still has work in progress. Archiving stops it first; you can restore the session later from the “All conversations (show archived)” filter in the sidebar, and the stopped work will not resume on its own.`,"archive.confirm.activity":`Work that will be stopped`,"archive.confirm.turn":`The turn in progress`,"archive.confirm.subagents.one":`{n} running subagent: {names}`,"archive.confirm.subagents.other":`{n} running subagents: {names}`,"archive.confirm.jobs.one":`{n} background job: {names}`,"archive.confirm.jobs.other":`{n} background jobs: {names}`,"archive.confirm.schedules.one":`{n} scheduled reminder: {names}`,"archive.confirm.schedules.other":`{n} scheduled reminders: {names}`,"archive.confirm.other.one":`{n} other item of work ({kind})`,"archive.confirm.other.other":`{n} other items of work ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Stop and archive`,"archive.confirm.pending":`Stopping and archiving…`,"toast.archivedUndo":`undo`,"toast.archivedOr":` or `,"toast.archivedFilter":`filter archived sessions`,"toast.pinFailed":`Pin failed. Try again later.`,"toast.unpinFailed":`Unpin failed. Try again later.`,"toast.createFailed":`New session failed: {message}`,"toast.forkRequiresOpen":`Open the original session to complete migration before creating a branch.`,"toast.openForkSource":`Open original session`,"sessions.count.one":`{n} session`,"sessions.count.other":`{n} sessions`,"actions.workspace.aria":`Workspace actions for {name}`,"actions.session.aria":`Session actions for {name}`,"actions.archive":`Archive`,"actions.unarchive":`Unarchive`,"actions.pin":`Pin`,"actions.unpin":`Unpin`,"actions.newSession":`New session`,"actions.newSession.aria":`New session in {name}`,"status.running":`Running`,"status.subagentsRunning.one":`{n} subagent running`,"status.subagentsRunning.other":`{n} subagents running`,"status.idle":`Idle`,"status.waitingApproval":`Waiting for approval`,"status.planReview":`Plan awaiting review`,"status.waitingAnswer":`Waiting for answer`,"status.compact.approval":`Approval`,"status.compact.planReview":`Plan review`,"status.compact.answer":`Answer`,"status.unread":`Unread`,"status.failed":`Run failed`,"menu.markRead":`Mark as read`,"menu.markUnread":`Mark as unread`,"toast.readingFailed":`Could not confirm reading state. Try again.`,"hover.created":`Created {time}`,"hover.copied":`Copied`,"date.ymd":`{y}-{m}-{d}`,"time.now":`now`,"time.minutes":`{n}min`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n}mo`,"time.years":`{n}y`,"time.ago":`{t} ago`,
+			"wtp.main": "Main worktree",
+			"wtp.recent": "Recent",
+			"wtp.pinned": "Pinned",
+			"wtp.showMore": "Show more ({n} left)",
+			"wtp.showLess": "Show less",
+			"wtp.groups": "Groups",
+			"wtp.newGroup": "New group",
+			"wtp.editGroup": "Edit group",
+			"wtp.groupName": "Group name",
+			"wtp.save": "Save",
+			"wtp.groupDelete": "Delete group",
+			"wtp.groupDeleteConfirm": "Delete group \"{name}\"? Sessions inside are not deleted.",
+			"wtp.groupEmpty": "No sessions in this group",
+			"wtp.groupsEmpty": "No groups yet",
+			"wtp.groupsUnavailable": "Groups API unavailable: restart dsh web",
+			"wtp.assignGroup": "Add to group",
+			"wtp.removeFromGroup": "Remove from group",
+			"wtp.collapseAll": "Collapse all",
+			"wtp.quickSession": "Scratch session",
+			"wtp.quickSessionTooltip": "New session in the misc workspace",
+			"wtp.quickSessionMissing": "No misc workspace found (title or directory name)",
+			"wtp.reveal": "Reveal in sidebar",
+			"wtp.currentBranch": "Current branch",
+			"wtp.clean": "Clean",
+			"wtp.dirty": "Modified",
+			"wtp.open": "Open",
+			"wtp.collapse": "Collapse",
+			"wtp.newSession": "+ New session",
+			"wtp.removeWorktree": "Remove worktree",
+			"wtp.removeConfirm": "Remove worktree \"{name}\"? Uncommitted changes will be lost.",
+			"wtp.pickerOpen": "+ Branch -> Create worktree",
+			"wtp.pickerClose": "- Collapse branch list",
+			"wtp.noPendingBranches": "Every branch already has a worktree",
+			"wtp.createWorktree": "Create worktree",
+			"wtp.newBranchPlaceholder": "New branch name",
+			"wtp.failed": "Operation failed: {msg}",
+			"wtp.addRepo": "+ Add git repo",
+			"wtp.addRepoPrompt": "Enter a git repo path (will be registered as a workspace)",
+			"wtp.dialogBranchTitle": "Create worktree — {name}",
+			"wtp.dialogPickBranch": "Pick an existing branch:",
+			"wtp.dialogNewTitle": "New — {name}",
+			"wtp.initGit": "Initialize git and create worktree",
+			"wtp.createSessionHere": "Create a session here (no git yet)",
+			"wtp.switchTitle": "Switch main-worktree branch — {name}",
+			"wtp.switchHint": "Pick a branch (branches checked out in a worktree cannot be switched):",
+			"wtp.switchTo": "Switch",
+			"wtp.switchNewBranchHint": "Or create & switch to a new branch (no worktree):",
+			"wtp.createBranchSwitch": "Create branch",
+			"wtp.switchMain": "Click to switch the main-worktree branch",
+			"wtp.close": "Close",
+			"wtp.cancel": "Cancel",
+			"wtp.busyCreating": "Creating…",
+			"wtp.busyInit": "Initializing…",
+			"wtp.busySwitching": "Switching…",
+			"wtp.dirtyWarn": "The main worktree has uncommitted changes; switching may fail or be rejected.",
+			"wtp.noSwitchTarget": "No switchable branches — every other branch is checked out in a worktree.",
+			"wtp.branchNameInvalid": "Invalid branch name: no spaces or .., must start with a letter or digit.",
+			"wtp.createBranchWorktree": "Create branch + worktree",
+			"wtp.newBranchHint": "Or new branch:",
+			"wtp.newDialogHint": "This directory is not a git repo yet. Choose how to continue:",
+			"wtp.initGitDesc": "Initialize the repo and create the first worktree from the default branch (writes to the filesystem).",
+			"wtp.createSessionDesc": "Don't touch the directory, just a normal session (you can init git later).",
+			"wtp.configTitle": "Worktree directory",
+			"wtp.configPickMode": "Choose where worktrees live:",
+			"wtp.configModeProject": "Inside project (default)",
+			"wtp.configModeSibling": "Beside main worktree",
+			"wtp.configModeGlobal": "Custom folder",
+			"wtp.configModeProjectHint": "Each worktree lives inside its own project repo",
+			"wtp.configModeSiblingHint": "A sibling folder next to the main worktree",
+			"wtp.configModeGlobalHint": "All worktrees grouped under one path",
+			"wtp.configModeProjectDesc": "Worktrees live under .dsh/workspaces inside each project's main repo (consider adding .dsh/ to .gitignore).",
+			"wtp.configModeSiblingDesc": "Each worktree sits beside the main worktree as <project>-<branch>, e.g. dsact-comic-detail-20260130-feature-login.",
+			"wtp.configModeGlobalDesc": "All projects' worktrees are grouped under one absolute path (e.g. ~/orca/workspaces).",
+			"wtp.configPathPlaceholder": "Absolute path, e.g. /Users/you/orca/workspaces",
+			"wtp.configPathRequired": "Enter an absolute path for the global folder",
+			"wtp.configSave": "Save",
+			"wtp.busySaving": "Saving…",
+			"wtp.configOpen": "Change location",
+			"wtp.configLocProject": "Location: inside project (.dsh/workspaces)",
+			"wtp.configLocSibling": "Location: beside main worktree (<project>-<branch>)",
+			"wtp.configLocGlobal": "Location: {path}/<project>",
+			"wtp.migrateTitle": "{n} worktree(s) need to be moved:",
+			"wtp.migrateConfirm": "Migrate",
+			"wtp.migrateRunning": "Migrating…",
+			"wtp.migrateDone": "Done ({ok}/{n})",
+			"wtp.migrateSkip": "Skipped ({reason})",
+			"wtp.migrateActive": "active session",
+			"wtp.taskModeTitle": "After creating a worktree",
+			"wtp.taskModeEnter": "Enter in this session (default)",
+			"wtp.taskModeEnterHint": "Keep this conversation and switch its working directory; no extra session is created",
+			"wtp.taskModeNewSession": "Start a new session",
+			"wtp.taskModeNewSessionHint": "Keep this session unchanged and start another session in the worktree to run the task"};const ja={"defaultWorkspace.failed":`デフォルトのワークスペースを作成できません。ワークスペースを選択してフォルダーを選んでください。`,"draft.workspaceRequired":`先にワークスペースを選択してください。`,"draft.initializationFailed":`下書きを埋め込めませんでした。しばらくしてからもう一度お試しください。`,"group.ungrouped":`グループなし`,"session.new":`新しいセッション`,"session.untitled":`無題`,"shortcut.noSession":`先にセッションを選択してください`,"shortcut.closeDialog":`先に開いているダイアログを閉じてください`,"shortcut.closePanel":`開いているパネルを閉じてセッションに戻ってください`,"shortcut.archivedReading":`アーカイブ済みのセッションには未読の通知がありません`,"shortcut.toggleRead":`既読・未読を切り替え`,"shortcut.readingUnavailable":`現在、既読状態を変更できません。ページを再読み込みして接続し直してください。`,"shortcut.noPicker":`ディレクトリピッカーを利用できません`,"shortcut.directoryBusy":`ワークスペースを選択または追加しています`,"shortcut.noCompletedTurn":`このセッションには完了したターンがありません`,"shortcut.forkFailed":`セッションをフォークできませんでした。もう一度お試しください。`,"section.workspaces":`ワークスペース`,"section.sessions":`セッション`,"viewOptions.label":`表示オプション`,"groupBy.label":`グループ化`,"groupBy.workspace":`ワークスペース`,"groupBy.workspaceTree":`ワークスペースツリー`,"groupBy.flat":`1つのリスト`,"orderBy.label":`並び順`,"orderBy.manual":`手動`,"orderBy.updated":`最終更新`,"filterBy.label":`セッションを絞り込む`,"viewOptions.hideArchived":`アーカイブを非表示`,"viewOptions.showArchived":`すべての会話（アーカイブを表示）`,"viewOptions.onlyArchived":`アーカイブのみ`,"sessions.expand":`さらに{n}件のセッションを表示`,"sessions.collapse":`折りたたむ`,"empty.none":`セッションはまだありません`,"empty.noneArchived":`アーカイブされたセッションはまだありません`,"empty.viewOthers":`他のセッションを表示`,"empty.noMatches":`一致なし`,"workspace.add":`ワークスペースを追加`,"search.sessions.aria":`セッションを検索`,"search.placeholder":`セッション名を検索`,"search.clear":`検索をクリア`,"search.results.aria":`検索結果`,"search.pending":`セッション履歴を検索中…`,"search.noMatches":`一致するセッションはありません`,"search.hasMore":`最初の{n}件の結果を表示しています。検索を絞り込んでください。`,"menu.addWorkspace":`ワークスペースを追加…`,"picker.loading":`ワークスペースを読み込み中…`,"picker.search":`ワークスペースを検索`,"picker.noResults":`一致するワークスペースがありません`,"conflict.named":`「{name}」という名前のワークスペースは既に存在します。`,"folderError.title":`フォルダーを開けませんでした`,"folderError.retry":`選び直す`,"rename":`名前を変更`,"rename.workspace.title":`ワークスペース名を変更`,"rename.session.title":`セッション名を変更`,"field.workspaceName":`ワークスペース名`,"field.sessionName":`セッション名`,"delete.workspace":`ワークスペースを削除`,"delete.desc":`「{name}」をワークスペース一覧から削除します。フォルダとセッションログは保持されます。このワークスペースのセッションは「未分類」に表示されます。`,"delete.pending":`ワークスペースを削除中…`,"menu.fork":`セッションをフォーク`,"menu.archiveSession":`セッションをアーカイブ`,"menu.unarchiveSession":`セッションのアーカイブを解除`,"menu.archiveAllSessions":`すべてのセッションをアーカイブ`,"toast.workspaceSessionsArchived.one":`{n} 件のセッションをアーカイブしました`,"toast.workspaceSessionsArchived.other":`{n} 件のセッションをアーカイブしました`,"toast.workspaceSessionsArchivedFilter":`。`,"toast.workspaceSessionsActive.one":`{n} 件のセッションが実行中です。停止してからもう一度お試しください。`,"toast.workspaceSessionsActive.other":`{n} 件のセッションが実行中です。停止してからもう一度お試しください。`,"toast.workspaceSessionsArchiveFailed":`アーカイブに失敗しました。後でもう一度お試しください。`,"menu.pinSession":`セッションをピン留め`,"menu.unpinSession":`セッションのピン留めを解除`,"menu.sessionId":`セッションIDをコピー`,"toast.sessionIdCopied":`セッションIDをコピーしました`,"toast.sessionIdCopyFailed":`コピーに失敗しました。もう一度お試しください。`,"row.archived":`アーカイブ済み`,"row.pinned":`ピン留め済み`,"toast.archivedNotOpenable":`アーカイブ済みセッションは開けません。アーカイブを解除して表示してください。`,"toast.archived":`セッションをアーカイブしました。`,"toast.stoppedAndArchived":`セッションを停止してアーカイブしました。`,"archive.confirm.title":`このセッションを停止してアーカイブしますか？`,"archive.confirm.desc":`「{title}」には進行中の作業があります。アーカイブするとまず停止されます。セッションは後からサイドバーの「すべての会話（アーカイブを表示）」フィルターで復元できますが、停止された作業は自動的に再開されません。`,"archive.confirm.activity":`停止される作業`,"archive.confirm.turn":`進行中のターン`,"archive.confirm.subagents.one":`実行中のサブエージェント {n} 件: {names}`,"archive.confirm.subagents.other":`実行中のサブエージェント {n} 件: {names}`,"archive.confirm.jobs.one":`バックグラウンドジョブ {n} 件: {names}`,"archive.confirm.jobs.other":`バックグラウンドジョブ {n} 件: {names}`,"archive.confirm.schedules.one":`スケジュールされたリマインダー {n} 件: {names}`,"archive.confirm.schedules.other":`スケジュールされたリマインダー {n} 件: {names}`,"archive.confirm.other.one":`その他の作業 {n} 件（{kind}）`,"archive.confirm.other.other":`その他の作業 {n} 件（{kind}）`,"archive.confirm.listSeparator":`、`,"archive.confirm.action":`停止してアーカイブ`,"archive.confirm.pending":`停止してアーカイブ中…`,"toast.archivedUndo":`元に戻す`,"toast.archivedOr":` または `,"toast.archivedFilter":`アーカイブ済みセッションを絞り込む`,"toast.pinFailed":`ピン留めに失敗しました。後でもう一度お試しください。`,"toast.unpinFailed":`ピン留めの解除に失敗しました。後でもう一度お試しください。`,"toast.createFailed":`新しいセッションの作成に失敗しました: {message}`,"toast.forkRequiresOpen":`ブランチを作成する前に、移行を完了するため元のセッションを開いてください。`,"toast.openForkSource":`元のセッションを開く`,"sessions.count.one":`セッション {n} 件`,"sessions.count.other":`セッション {n} 件`,"actions.workspace.aria":`{name} のワークスペース操作`,"actions.session.aria":`{name} のセッション操作`,"actions.archive":`アーカイブ`,"actions.unarchive":`アーカイブを解除`,"actions.pin":`ピン留め`,"actions.unpin":`ピン留めを解除`,"actions.newSession":`新しいセッション`,"actions.newSession.aria":`{name} で新しいセッション`,"status.running":`実行中`,"status.subagentsRunning.one":`サブエージェント {n} 件が実行中`,"status.subagentsRunning.other":`サブエージェント {n} 件が実行中`,"status.idle":`待機中`,"status.waitingApproval":`承認待ち`,"status.planReview":`計画のレビュー待ち`,"status.waitingAnswer":`回答待ち`,"status.compact.approval":`承認`,"status.compact.planReview":`計画レビュー`,"status.compact.answer":`回答`,"status.unread":`未読`,"status.failed":`実行エラー`,"menu.markRead":`既読にする`,"menu.markUnread":`未読にする`,"toast.readingFailed":`既読状態を確認できませんでした。再試行してください。`,"hover.created":`作成日時 {time}`,"hover.copied":`コピーしました`,"date.ymd":`{y}-{m}-{d}`,"time.now":`今`,"time.minutes":`{n}分`,"time.hours":`{n}時間`,"time.days":`{n}日`,"time.months":`{n}か月`,"time.years":`{n}年`,"time.ago":`{t}前`};const es={"defaultWorkspace.failed":`No se puede crear el espacio de trabajo predeterminado. Utilice Elegir espacio de trabajo para seleccionar una carpeta.`,"draft.workspaceRequired":`Elija un espacio de trabajo primero.`,"draft.initializationFailed":`No se pudo completar el borrador. Inténtelo de nuevo en breve.`,"group.ungrouped":`Desagrupados`,"session.new":`Nueva sesión`,"session.untitled":`Sin título`,"shortcut.noSession":`Seleccione una sesión primero`,"shortcut.closeDialog":`Cierre primero el cuadro de diálogo abierto`,"shortcut.closePanel":`Cierre el panel abierto para volver a la sesión`,"shortcut.archivedReading":`Las sesiones archivadas no tienen avisos de no leído`,"shortcut.toggleRead":`Alternar leído/no leído`,"shortcut.readingUnavailable":`El estado de lectura no está disponible. Recarga la página para volver a conectarte.`,"shortcut.noPicker":`Selector de directorio no disponible`,"shortcut.directoryBusy":`Seleccionar o agregar un espacio de trabajo`,"shortcut.noCompletedTurn":`Esta sesión no tiene turno completo`,"shortcut.forkFailed":`No se pudo bifurcar la sesión. Intentar otra vez.`,"section.workspaces":`Espacios de trabajo`,"section.sessions":`Sesiones`,"viewOptions.label":`Ver opciones`,"groupBy.label":`Agrupar por`,"groupBy.workspace":`Espacio de trabajo`,"groupBy.workspaceTree":`Árbol del espacio de trabajo`,"groupBy.flat":`en una lista`,"orderBy.label":`Ordenar por`,"orderBy.manual":`manuales`,"orderBy.updated":`Última actualización`,"filterBy.label":`Filtrar sesiones`,"viewOptions.hideArchived":`Ocultar archivado`,"viewOptions.showArchived":`Todas las conversaciones (mostrar archivadas)`,"viewOptions.onlyArchived":`Sólo archivado`,"sessions.expand":`Mostrar {n} más sesiones`,"sessions.collapse":`Mostrar menos`,"empty.none":`Aún no hay sesiones`,"empty.noneArchived":`Aún no hay sesiones archivadas`,"empty.viewOthers":`Ver otras sesiones`,"empty.noMatches":`No hay coincidencias`,"workspace.add":`Agregar espacio de trabajo`,"search.sessions.aria":`Buscar sesiones`,"search.placeholder":`Buscar nombres de sesiones`,"search.clear":`Borrar búsqueda`,"search.results.aria":`Resultados de la búsqueda`,"search.pending":`Buscando el historial de sesiones…`,"search.noMatches":`No hay sesiones coincidentes`,"search.hasMore":`Mostrando los primeros resultados de {n}. Limita tu búsqueda.`,"menu.addWorkspace":`Agregar espacio de trabajo…`,"picker.loading":`Cargando espacios de trabajo…`,"picker.search":`Buscar espacios de trabajo`,"picker.noResults":`No se encontraron espacios de trabajo`,"conflict.named":`Ya existe un espacio de trabajo denominado "{name}".`,"folderError.title":`No se pudo abrir la carpeta`,"folderError.retry":`Elige de nuevo`,"rename":`Cambiar nombre`,"rename.workspace.title":`Cambiar nombre del espacio de trabajo`,"rename.session.title":`Cambiar nombre de sesión`,"field.workspaceName":`Nombre del espacio de trabajo`,"field.sessionName":`Nombre de la sesión`,"delete.workspace":`Eliminar espacio de trabajo`,"delete.desc":`Esto elimina "{name}" de la lista de espacios de trabajo. Se conservarán los registros de carpetas y sesiones. Sus sesiones aparecerán en Desagrupadas.`,"delete.pending":`Eliminando espacio de trabajo…`,"menu.fork":`Crear una bifurcación de la sesión`,"menu.archiveSession":`Sesión de archivo`,"menu.unarchiveSession":`Desarchivar sesión`,"menu.archiveAllSessions":`Archivar todas las sesiones`,"toast.workspaceSessionsArchived.one":`Se archivó {n} sesión`,"toast.workspaceSessionsArchived.other":`Se archivaron {n} sesiones`,"toast.workspaceSessionsArchivedFilter":`. Puedes `,"toast.workspaceSessionsActive.one":`{n} sesión sigue en ejecución. Detenla e inténtalo de nuevo.`,"toast.workspaceSessionsActive.other":`{n} sesiones siguen en ejecución. Detenlas e inténtalo de nuevo.`,"toast.workspaceSessionsArchiveFailed":`No se pudo archivar. Inténtalo de nuevo más tarde.`,"menu.pinSession":`Fijar sesión`,"menu.unpinSession":`Desfijar sesión`,"menu.sessionId":`Copiar ID de sesión`,"toast.sessionIdCopied":`ID de sesión copiada`,"toast.sessionIdCopyFailed":`La copia falló. Intentar otra vez.`,"row.archived":`Archivado`,"row.pinned":`Fijado`,"toast.archivedNotOpenable":`Las sesiones archivadas no se pueden abrir. Desarchivarlo para verlo.`,"toast.archived":`Sesión archivada. tu puedes `,"toast.stoppedAndArchived":`Sesión detenida y archivada. tu puedes `,"archive.confirm.title":`¿Detener y archivar esta sesión?`,"archive.confirm.desc":`“{title}” todavía tiene trabajo en progreso. Archivarlo lo detiene primero; puedes restaurar la sesión más tarde desde el filtro “Todas las conversaciones (mostrar archivadas)” en la barra lateral, y el trabajo detenido no se reanudará por sí solo.`,"archive.confirm.activity":`Trabajo que será detenido`,"archive.confirm.turn":`El turno en curso`,"archive.confirm.subagents.one":`{n} ejecutando subagente: {names}`,"archive.confirm.subagents.other":`{n} ejecutando subagentes: {names}`,"archive.confirm.jobs.one":`Trabajo en segundo plano {n}: {names}`,"archive.confirm.jobs.other":`Trabajos en segundo plano {n}: {names}`,"archive.confirm.schedules.one":`Recordatorio programado {n}: {names}`,"archive.confirm.schedules.other":`{n} recordatorios programados: {names}`,"archive.confirm.other.one":`{n} otro elemento de trabajo ({kind})`,"archive.confirm.other.other":`{n} otros elementos de trabajo ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Detener y archivar`,"archive.confirm.pending":`Deteniendo y archivando…`,"toast.archivedUndo":`deshacer`,"toast.archivedOr":` o `,"toast.archivedFilter":`filtrar sesiones archivadas`,"toast.pinFailed":`No se pudo fijar. Inténtalo de nuevo más tarde.`,"toast.unpinFailed":`No se pudo desfijar. Inténtalo de nuevo más tarde.`,"toast.createFailed":`Nueva sesión falló: {message}`,"toast.forkRequiresOpen":`Abra la sesión original para completar la migración antes de crear una rama.`,"toast.openForkSource":`Abrir sesión original`,"sessions.count.one":`Sesión {n}`,"sessions.count.other":`Sesiones {n}`,"actions.workspace.aria":`Acciones del espacio de trabajo para {name}`,"actions.session.aria":`Acciones de sesión para {name}`,"actions.archive":`Archivo`,"actions.unarchive":`Desarchivar`,"actions.pin":`Fijar`,"actions.unpin":`Desfijar`,"actions.newSession":`Nueva sesión`,"actions.newSession.aria":`Nueva sesión en {name}`,"status.running":`corriendo`,"status.subagentsRunning.one":`Subagente {n} ejecutándose`,"status.subagentsRunning.other":`Subagentes {n} ejecutándose`,"status.idle":`inactivo`,"status.waitingApproval":`Esperando aprobación`,"status.planReview":`Plan pendiente de revisión`,"status.waitingAnswer":`esperando respuesta`,"status.compact.approval":`Aprobación`,"status.compact.planReview":`Revisión del plan`,"status.compact.answer":`respuesta`,"status.unread":`No leído`,"status.failed":`La ejecución ha fallado`,"menu.markRead":`Marcar como leído`,"menu.markUnread":`Marcar como no leído`,"toast.readingFailed":`No se pudo confirmar el estado de lectura. Inténtalo de nuevo.`,"hover.created":`Creado {time}`,"hover.copied":`Copiado`,"date.ymd":`{y}-{m}-{d}`,"time.now":`ahora`,"time.minutes":`{n}min`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n}mo`,"time.years":`{n}y`,"time.ago":`Hace {t}`};const fr={"defaultWorkspace.failed":`Impossible de créer un espace de travail par défaut. Utilisez Choisir un espace de travail pour sélectionner un dossier.`,"draft.workspaceRequired":`Choisissez d'abord un espace de travail.`,"draft.initializationFailed":`Impossible de remplir le projet. Veuillez réessayer sous peu.`,"group.ungrouped":`Non groupé`,"session.new":`Nouvelle séance`,"session.untitled":`Sans titre`,"shortcut.noSession":`Sélectionnez d'abord une session`,"shortcut.closeDialog":`Fermez d'abord la boîte de dialogue ouverte`,"shortcut.closePanel":`Fermez le panneau ouvert pour revenir à la session`,"shortcut.archivedReading":`Les sessions archivées n'ont pas de rappel non lu`,"shortcut.toggleRead":`Basculer lu/non lu`,"shortcut.readingUnavailable":`Le statut de lecture est indisponible. Rechargez la page pour vous reconnecter.`,"shortcut.noPicker":`Sélecteur de répertoire indisponible`,"shortcut.directoryBusy":`Sélection ou ajout d'un espace de travail`,"shortcut.noCompletedTurn":`Cette session n'a pas de tour terminé`,"shortcut.forkFailed":`Impossible de bifurquer la session. Essayer à nouveau.`,"section.workspaces":`Espaces de travail`,"section.sessions":`Séances`,"viewOptions.label":`Afficher les options`,"groupBy.label":`Regrouper par`,"groupBy.workspace":`Espace de travail`,"groupBy.workspaceTree":`Arborescence de l'espace de travail`,"groupBy.flat":`Dans une liste`,"orderBy.label":`Commander par`,"orderBy.manual":`Manuel`,"orderBy.updated":`Dernière mise à jour`,"filterBy.label":`Filtrer les sessions`,"viewOptions.hideArchived":`Masquer les archives`,"viewOptions.showArchived":`Toutes les conversations (afficher les archives)`,"viewOptions.onlyArchived":`Archivé uniquement`,"sessions.expand":`Afficher {n} plus de sessions`,"sessions.collapse":`Afficher moins`,"empty.none":`Aucune séance pour l'instant`,"empty.noneArchived":`Aucune session archivée pour l'instant`,"empty.viewOthers":`Voir les autres séances`,"empty.noMatches":`Aucune correspondance`,"workspace.add":`Ajouter un espace de travail`,"search.sessions.aria":`Rechercher des sessions`,"search.placeholder":`Rechercher des noms de sessions`,"search.clear":`Effacer la recherche`,"search.results.aria":`Résultats de la recherche`,"search.pending":`Recherche dans l'historique des sessions…`,"search.noMatches":`Aucune session correspondante`,"search.hasMore":`Affichage des premiers résultats {n}. Affinez votre recherche.`,"menu.addWorkspace":`Ajouter un espace de travail…`,"picker.loading":`Chargement des espaces de travail…`,"picker.search":`Rechercher des espaces de travail`,"picker.noResults":`Aucun espace de travail correspondant`,"conflict.named":`Un espace de travail nommé «\xA0{name}\xA0» existe déjà.`,"folderError.title":`Impossible d'ouvrir le dossier`,"folderError.retry":`Choisir à nouveau`,"rename":`Renommer`,"rename.workspace.title":`Renommer l'espace de travail`,"rename.session.title":`Renommer la session`,"field.workspaceName":`Nom de l'espace de travail`,"field.sessionName":`Nom de la séance`,"delete.workspace":`Supprimer l'espace de travail`,"delete.desc":`Cela supprime «\xA0{name}\xA0» de la liste des espaces de travail. Les journaux de dossiers et de sessions seront conservés. Ses sessions apparaîtront sous Non groupées.`,"delete.pending":`Suppression de l'espace de travail…`,"menu.fork":`Créer une branche de la session`,"menu.archiveSession":`Séance d'archivage`,"menu.unarchiveSession":`Session de désarchivage`,"menu.archiveAllSessions":`Archiver toutes les sessions`,"toast.workspaceSessionsArchived.one":`{n} session archivée`,"toast.workspaceSessionsArchived.other":`{n} sessions archivées`,"toast.workspaceSessionsArchivedFilter":`. Vous pouvez `,"toast.workspaceSessionsActive.one":`{n} session est encore en cours. Arrêtez-la puis réessayez.`,"toast.workspaceSessionsActive.other":`{n} sessions sont encore en cours. Arrêtez-les puis réessayez.`,"toast.workspaceSessionsArchiveFailed":`L’archivage a échoué. Réessayez plus tard.`,"menu.pinSession":`Épingler la session`,"menu.unpinSession":`Désépingler la session`,"menu.sessionId":`Copier l'ID de session`,"toast.sessionIdCopied":`ID de session copié`,"toast.sessionIdCopyFailed":`La copie a échoué. Essayer à nouveau.`,"row.archived":`Archivé`,"row.pinned":`Épinglé`,"toast.archivedNotOpenable":`Les sessions archivées ne peuvent pas être ouvertes. Désarchivez-le pour le visualiser.`,"toast.archived":`Séance archivée. Vous pouvez `,"toast.stoppedAndArchived":`Session arrêtée et archivée. Vous pouvez `,"archive.confirm.title":`Arrêter et archiver cette session\xA0?`,"archive.confirm.desc":`«\xA0{title}\xA0» a encore des travaux en cours. L'archivage l'arrête en premier\xA0; vous pouvez restaurer la session plus tard à partir du filtre « Toutes les conversations (afficher les archives) » dans la barre latérale, et le travail arrêté ne reprendra pas de lui-même.`,"archive.confirm.activity":`Travaux qui seront arrêtés`,"archive.confirm.turn":`Le tour en cours`,"archive.confirm.subagents.one":`Sous-agent en cours d'exécution {n}\xA0: {names}`,"archive.confirm.subagents.other":`{n} exécutant des sous-agents\xA0: {names}`,"archive.confirm.jobs.one":`Travail en arrière-plan {n}\xA0: {names}`,"archive.confirm.jobs.other":`Travaux en arrière-plan {n}\xA0: {names}`,"archive.confirm.schedules.one":`Rappel programmé {n}\xA0: {names}`,"archive.confirm.schedules.other":`Rappels programmés {n}\xA0: {names}`,"archive.confirm.other.one":`{n} autre élément de travail ({kind})`,"archive.confirm.other.other":`{n} autres éléments de travail ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Arrêter et archiver`,"archive.confirm.pending":`Arrêt et archivage…`,"toast.archivedUndo":`annuler`,"toast.archivedOr":` ou `,"toast.archivedFilter":`filtrer les sessions archivées`,"toast.pinFailed":`L’épinglage a échoué. Réessayez plus tard.`,"toast.unpinFailed":`Impossible de désépingler. Réessayez plus tard.`,"toast.createFailed":`Échec de la nouvelle session\xA0: {message}`,"toast.forkRequiresOpen":`Ouvrez la session d'origine pour terminer la migration avant de créer une branche.`,"toast.openForkSource":`Ouvrir la session originale`,"sessions.count.one":`Séance {n}`,"sessions.count.other":`Séances {n}`,"actions.workspace.aria":`Actions de l'espace de travail pour {name}`,"actions.session.aria":`Actions de session pour {name}`,"actions.archive":`Archiver`,"actions.unarchive":`Désarchiver`,"actions.pin":`Épingler`,"actions.unpin":`Désépingler`,"actions.newSession":`Nouvelle séance`,"actions.newSession.aria":`Nouvelle séance dans {name}`,"status.running":`Courir`,"status.subagentsRunning.one":`Sous-agent {n} en cours d'exécution`,"status.subagentsRunning.other":`Sous-agents {n} en cours d'exécution`,"status.idle":`Inactif`,"status.waitingApproval":`En attente d'approbation`,"status.planReview":`Plan en attente d'examen`,"status.waitingAnswer":`En attente de réponse`,"status.compact.approval":`Approbation`,"status.compact.planReview":`Révision des plans`,"status.compact.answer":`Réponse`,"status.unread":`Non lu`,"status.failed":`Échec de l’exécution`,"menu.markRead":`Marquer comme lu`,"menu.markUnread":`Marquer comme non lu`,"toast.readingFailed":`Impossible de confirmer le statut de lecture. Réessayez.`,"hover.created":`Créé {time}`,"hover.copied":`Copié`,"date.ymd":`{y}-{m}-{d}`,"time.now":`maintenant`,"time.minutes":`{n}min`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n}mo`,"time.years":`{n}y`,"time.ago":`Il y a {t}`};const de={"defaultWorkspace.failed":`Der Standardarbeitsbereich kann nicht erstellt werden. Verwenden Sie „Arbeitsbereich auswählen“, um einen Ordner auszuwählen.`,"draft.workspaceRequired":`Wählen Sie zunächst einen Arbeitsbereich.`,"draft.initializationFailed":`Der Entwurf konnte nicht ausgefüllt werden. Bitte versuchen Sie es in Kürze noch einmal.`,"group.ungrouped":`Nicht gruppiert`,"session.new":`Neue Sitzung`,"session.untitled":`Ohne Titel`,"shortcut.noSession":`Wählen Sie zunächst eine Sitzung aus`,"shortcut.closeDialog":`Schließen Sie zuerst den geöffneten Dialog`,"shortcut.closePanel":`Schließen Sie das geöffnete Panel, um zur Sitzung zurückzukehren`,"shortcut.archivedReading":`Archivierte Sitzungen haben keine Ungelesen-Hinweise`,"shortcut.toggleRead":`Gelesen/ungelesen umschalten`,"shortcut.readingUnavailable":`Der Lesestatus ist nicht verfügbar. Lade die Seite neu, um die Verbindung wiederherzustellen.`,"shortcut.noPicker":`Verzeichnisauswahl nicht verfügbar`,"shortcut.directoryBusy":`Auswählen oder Hinzufügen eines Arbeitsbereichs`,"shortcut.noCompletedTurn":`Diese Sitzung hat keine abgeschlossene Runde`,"shortcut.forkFailed":`Die Sitzung konnte nicht aufgeteilt werden. Versuchen Sie es erneut.`,"section.workspaces":`Arbeitsbereiche`,"section.sessions":`Sitzungen`,"viewOptions.label":`Optionen anzeigen`,"groupBy.label":`Gruppieren nach`,"groupBy.workspace":`WorkSpace`,"groupBy.workspaceTree":`Arbeitsbereichsbaum`,"groupBy.flat":`In einer Liste`,"orderBy.label":`Bestellen nach`,"orderBy.manual":`Handbuch`,"orderBy.updated":`Zuletzt aktualisiert`,"filterBy.label":`Sitzungen filtern`,"viewOptions.hideArchived":`Archiviert ausblenden`,"viewOptions.showArchived":`Alle Gespräche (archiviert anzeigen)`,"viewOptions.onlyArchived":`Nur archiviert`,"sessions.expand":`Weitere Sitzungen anzeigen {n}`,"sessions.collapse":`Weniger anzeigen`,"empty.none":`Noch keine Sitzungen`,"empty.noneArchived":`Noch keine archivierten Sitzungen`,"empty.viewOthers":`Andere Sitzungen anzeigen`,"empty.noMatches":`Keine Übereinstimmungen`,"workspace.add":`Arbeitsbereich hinzufügen`,"search.sessions.aria":`Sitzungen suchen`,"search.placeholder":`Suchen Sie nach Sitzungsnamen`,"search.clear":`Suche löschen`,"search.results.aria":`Suchergebnisse`,"search.pending":`Sitzungsverlauf wird durchsucht…`,"search.noMatches":`Keine passenden Sitzungen`,"search.hasMore":`Zeigt die ersten {n}-Ergebnisse. Grenzen Sie Ihre Suche ein.`,"menu.addWorkspace":`Arbeitsbereich hinzufügen…`,"picker.loading":`Arbeitsbereiche werden geladen…`,"picker.search":`Arbeitsbereiche suchen`,"picker.noResults":`Keine passenden Arbeitsbereiche`,"conflict.named":`Ein Arbeitsbereich mit dem Namen „{name}“ ist bereits vorhanden.`,"folderError.title":`Der Ordner konnte nicht geöffnet werden`,"folderError.retry":`Wählen Sie erneut`,"rename":`Umbenennen`,"rename.workspace.title":`Arbeitsbereich umbenennen`,"rename.session.title":`Sitzung umbenennen`,"field.workspaceName":`Name des Arbeitsbereichs`,"field.sessionName":`Sitzungsname`,"delete.workspace":`Arbeitsbereich löschen`,"delete.desc":`Dadurch wird „{name}“ aus der Arbeitsbereichsliste entfernt. Die Ordner- und Sitzungsprotokolle werden aufbewahrt. Seine Sitzungen werden unter „Nicht gruppiert“ angezeigt.`,"delete.pending":`Arbeitsbereich wird gelöscht…`,"menu.fork":`Sitzung abzweigen`,"menu.archiveSession":`Archivsitzung`,"menu.unarchiveSession":`Sitzung dearchivieren`,"menu.archiveAllSessions":`Alle Sitzungen archivieren`,"toast.workspaceSessionsArchived.one":`{n} Sitzung archiviert`,"toast.workspaceSessionsArchived.other":`{n} Sitzungen archiviert`,"toast.workspaceSessionsArchivedFilter":`. Du kannst `,"toast.workspaceSessionsActive.one":`{n} Sitzung läuft noch. Beende sie und versuche es erneut.`,"toast.workspaceSessionsActive.other":`{n} Sitzungen laufen noch. Beende sie und versuche es erneut.`,"toast.workspaceSessionsArchiveFailed":`Archivieren fehlgeschlagen. Versuchen Sie es später erneut.`,"menu.pinSession":`Sitzung anheften`,"menu.unpinSession":`Sitzung lösen`,"menu.sessionId":`Sitzungs-ID kopieren`,"toast.sessionIdCopied":`Sitzungs-ID kopiert`,"toast.sessionIdCopyFailed":`Der Kopiervorgang ist fehlgeschlagen. Versuchen Sie es erneut.`,"row.archived":`Archiviert`,"row.pinned":`Angepinnt`,"toast.archivedNotOpenable":`Archivierte Sitzungen können nicht geöffnet werden. Entpacken Sie es zur Ansicht.`,"toast.archived":`Sitzung archiviert. Du kannst `,"toast.stoppedAndArchived":`Sitzung gestoppt und archiviert. Du kannst `,"archive.confirm.title":`Diese Sitzung stoppen und archivieren?`,"archive.confirm.desc":`„{title}“ ist noch in Arbeit. Die Archivierung stoppt es zunächst; Sie können die Sitzung später über den Filter „Alle Konversationen (archivierte anzeigen)“ in der Seitenleiste wiederherstellen, und die angehaltene Arbeit wird nicht von alleine fortgesetzt.`,"archive.confirm.activity":`Arbeiten, die gestoppt werden`,"archive.confirm.turn":`Die laufende Runde`,"archive.confirm.subagents.one":`{n}, laufender Subagent: {names}`,"archive.confirm.subagents.other":`{n}, auf dem Subagenten ausgeführt werden: {names}`,"archive.confirm.jobs.one":`{n} Hintergrundjob: {names}`,"archive.confirm.jobs.other":`{n} Hintergrundjobs: {names}`,"archive.confirm.schedules.one":`{n} geplante Erinnerung: {names}`,"archive.confirm.schedules.other":`{n} geplante Erinnerungen: {names}`,"archive.confirm.other.one":`{n} sonstiger Arbeitsgegenstand ({kind})`,"archive.confirm.other.other":`{n} sonstige Arbeiten ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Stoppen und archivieren`,"archive.confirm.pending":`Stoppen und archivieren…`,"toast.archivedUndo":`rückgängig machen`,"toast.archivedOr":` oder `,"toast.archivedFilter":`Archivierte Sitzungen filtern`,"toast.pinFailed":`Anheften fehlgeschlagen. Versuchen Sie es später erneut.`,"toast.unpinFailed":`Lösen fehlgeschlagen. Versuchen Sie es später erneut.`,"toast.createFailed":`Neue Sitzung fehlgeschlagen: {message}`,"toast.forkRequiresOpen":`Öffnen Sie die ursprüngliche Sitzung, um die Migration abzuschließen, bevor Sie einen Zweig erstellen.`,"toast.openForkSource":`Öffnen Sie die ursprüngliche Sitzung`,"sessions.count.one":`{n}-Sitzung`,"sessions.count.other":`{n}-Sitzungen`,"actions.workspace.aria":`Arbeitsbereichsaktionen für {name}`,"actions.session.aria":`Sitzungsaktionen für {name}`,"actions.archive":`Archiv`,"actions.unarchive":`Dearchivieren`,"actions.pin":`Anheften`,"actions.unpin":`Lösen`,"actions.newSession":`Neue Sitzung`,"actions.newSession.aria":`Neue Sitzung in {name}`,"status.running":`Laufen`,"status.subagentsRunning.one":`{n}-Subagent läuft`,"status.subagentsRunning.other":`{n} Subagenten laufen`,"status.idle":`Leerlauf`,"status.waitingApproval":`Warten auf Genehmigung`,"status.planReview":`Plan wartet auf Überprüfung`,"status.waitingAnswer":`Warte auf Antwort`,"status.compact.approval":`Zustimmung`,"status.compact.planReview":`Planüberprüfung`,"status.compact.answer":`Antwort`,"status.unread":`Ungelesen`,"status.failed":`Ausführung fehlgeschlagen`,"menu.markRead":`Als gelesen markieren`,"menu.markUnread":`Als ungelesen markieren`,"toast.readingFailed":`Der Lesestatus konnte nicht bestätigt werden. Versuche es erneut.`,"hover.created":`Erstellt {time}`,"hover.copied":`Kopiert`,"date.ymd":`{y}-{m}-{d}`,"time.now":`jetzt`,"time.minutes":`{n}min`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n}mo`,"time.years":`{n}y`,"time.ago":`Vor {t}`};const ru={"defaultWorkspace.failed":`Невозможно создать рабочую область по умолчанию. Используйте «Выбрать рабочее пространство», чтобы выбрать папку.`,"draft.workspaceRequired":`Сначала выберите рабочее место.`,"draft.initializationFailed":`Не удалось заполнить черновик. Пожалуйста, повторите попытку в ближайшее время.`,"group.ungrouped":`Разгруппировано`,"session.new":`Новая сессия`,"session.untitled":`Без названия`,"shortcut.noSession":`Сначала выберите сеанс`,"shortcut.closeDialog":`Сначала закройте открытое диалоговое окно`,"shortcut.closePanel":`Закройте открытую панель, чтобы вернуться к сеансу`,"shortcut.archivedReading":`У архивных сеансов нет напоминаний о непрочитанном`,"shortcut.toggleRead":`Переключить прочитано/не прочитано`,"shortcut.readingUnavailable":`Статус прочтения недоступен. Перезагрузите страницу для повторного подключения.`,"shortcut.noPicker":`Выбор каталога недоступен.`,"shortcut.directoryBusy":`Выбор или добавление рабочего пространства`,"shortcut.noCompletedTurn":`В этой сессии нет завершенных ходов`,"shortcut.forkFailed":`Не удалось разветвить сеанс. Попробуйте еще раз.`,"section.workspaces":`Рабочие пространства`,"section.sessions":`Сессии`,"viewOptions.label":`Посмотреть варианты`,"groupBy.label":`Группировать по`,"groupBy.workspace":`Рабочее пространство`,"groupBy.workspaceTree":`Дерево рабочей области`,"groupBy.flat":`В одном списке`,"orderBy.label":`Заказать по`,"orderBy.manual":`Руководство`,"orderBy.updated":`Последнее обновление`,"filterBy.label":`Фильтровать сеансы`,"viewOptions.hideArchived":`Скрыть в архиве`,"viewOptions.showArchived":`Все разговоры (показать в архиве)`,"viewOptions.onlyArchived":`Только в архиве`,"sessions.expand":`Показать больше сеансов {n}`,"sessions.collapse":`Показать меньше`,"empty.none":`Сеансов пока нет`,"empty.noneArchived":`Архивированных сессий пока нет`,"empty.viewOthers":`Посмотреть другие сессии`,"empty.noMatches":`Нет совпадений`,"workspace.add":`Добавить рабочую область`,"search.sessions.aria":`Поиск сеансов`,"search.placeholder":`Поиск названий сеансов`,"search.clear":`Очистить поиск`,"search.results.aria":`Результаты поиска`,"search.pending":`Поиск истории сеансов…`,"search.noMatches":`Нет подходящих сеансов`,"search.hasMore":`Показаны первые результаты {n}. Сузьте область поиска.`,"menu.addWorkspace":`Добавить рабочее пространство…`,"picker.loading":`Загрузка рабочих областей…`,"picker.search":`Поиск рабочих областей`,"picker.noResults":`Подходящие рабочие области не найдены`,"conflict.named":`Рабочая область с именем «{name}» уже существует.`,"folderError.title":`Не удалось открыть папку`,"folderError.retry":`Выбрать еще раз`,"rename":`Переименовать`,"rename.workspace.title":`Переименовать рабочую область`,"rename.session.title":`Переименовать сеанс`,"field.workspaceName":`Имя рабочей области`,"field.sessionName":`Имя сеанса`,"delete.workspace":`Удалить рабочую область`,"delete.desc":`Это удалит «{name}» из списка рабочей области. Журналы папок и сеансов будут сохранены. Его сеансы появятся в разделе «Разгруппировано».`,"delete.pending":`Удаление рабочей области…`,"menu.fork":`Создать ответвление сеанса`,"menu.archiveSession":`Архив сеанса`,"menu.unarchiveSession":`Разархивировать сеанс`,"menu.archiveAllSessions":`Архивировать все сеансы`,"toast.workspaceSessionsArchived.one":`Заархивировано сеансов: {n}`,"toast.workspaceSessionsArchived.other":`Заархивировано сеансов: {n}`,"toast.workspaceSessionsArchivedFilter":`. Вы можете `,"toast.workspaceSessionsActive.one":`Выполняется сеансов: {n}. Остановите их и повторите попытку.`,"toast.workspaceSessionsActive.other":`Выполняется сеансов: {n}. Остановите их и повторите попытку.`,"toast.workspaceSessionsArchiveFailed":`Не удалось заархивировать. Повторите попытку позже.`,"menu.pinSession":`Закрепить сеанс`,"menu.unpinSession":`Открепить сеанс`,"menu.sessionId":`Копировать идентификатор сеанса`,"toast.sessionIdCopied":`Идентификатор сеанса скопирован.`,"toast.sessionIdCopyFailed":`Копировать не удалось. Попробуйте еще раз.`,"row.archived":`В архиве`,"row.pinned":`Закреплено`,"toast.archivedNotOpenable":`Архивированные сеансы невозможно открыть. Разархивируйте его для просмотра.`,"toast.archived":`Сессия заархивирована. Вы можете `,"toast.stoppedAndArchived":`Сеанс остановлен и заархивирован. Вы можете `,"archive.confirm.title":`Остановить и заархивировать этот сеанс?`,"archive.confirm.desc":`Над «{title}» все еще ведется работа. Архивирование останавливает его первым; восстановить сессию можно позже из фильтра «Все разговоры (показать в архиве)» в боковой панели, при этом остановленная работа не возобновится сама по себе.`,"archive.confirm.activity":`Работа, которая будет остановлена`,"archive.confirm.turn":`Текущий ход`,"archive.confirm.subagents.one":`{n} работающий субагент: {names}`,"archive.confirm.subagents.other":`{n} работающие субагенты: {names}`,"archive.confirm.jobs.one":`{n} фоновое задание: {names}`,"archive.confirm.jobs.other":`{n} фоновые задания: {names}`,"archive.confirm.schedules.one":`Запланированное напоминание {n}: {names}`,"archive.confirm.schedules.other":`Запланированные напоминания {n}: {names}`,"archive.confirm.other.one":`{n} другой элемент работы ({kind})`,"archive.confirm.other.other":`{n} прочие работы ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Остановить и заархивировать`,"archive.confirm.pending":`Остановка и архивирование…`,"toast.archivedUndo":`отменить`,"toast.archivedOr":` или `,"toast.archivedFilter":`фильтровать архивированные сеансы`,"toast.pinFailed":`Не удалось закрепить. Повторите попытку позже.`,"toast.unpinFailed":`Не удалось открепить. Повторите попытку позже.`,"toast.createFailed":`Не удалось создать новый сеанс: {message}.`,"toast.forkRequiresOpen":`Откройте исходный сеанс, чтобы завершить миграцию, прежде чем создавать ветку.`,"toast.openForkSource":`Открыть исходный сеанс`,"sessions.count.one":`Сеанс {n}`,"sessions.count.other":`Сессии {n}`,"actions.workspace.aria":`Действия рабочей области для {name}`,"actions.session.aria":`Действия сеанса для {name}`,"actions.archive":`Архив`,"actions.unarchive":`Разархивировать`,"actions.pin":`Закрепить`,"actions.unpin":`Открепить`,"actions.newSession":`Новая сессия`,"actions.newSession.aria":`Новая сессия в {name}`,"status.running":`Бег`,"status.subagentsRunning.one":`Субагент {n} работает`,"status.subagentsRunning.other":`Субагенты {n} работают`,"status.idle":`Простой`,"status.waitingApproval":`Ожидание одобрения`,"status.planReview":`План ожидает рассмотрения`,"status.waitingAnswer":`Ожидание ответа`,"status.compact.approval":`Одобрение`,"status.compact.planReview":`Обзор плана`,"status.compact.answer":`Ответ`,"status.unread":`Не прочитано`,"status.failed":`Ошибка выполнения`,"menu.markRead":`Отметить как прочитанное`,"menu.markUnread":`Отметить как непрочитанное`,"toast.readingFailed":`Не удалось подтвердить статус прочтения. Повторите попытку.`,"hover.created":`Создано {time}`,"hover.copied":`Скопировано`,"date.ymd":`{y}-{m}-{d}`,"time.now":`сейчас`,"time.minutes":`{n}мин`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n}mo`,"time.years":`{n}y`,"time.ago":`{t} назад`};const pt={"defaultWorkspace.failed":`Não foi possível criar o espaço de trabalho padrão. Use Escolher espaço de trabalho para selecionar uma pasta.`,"draft.workspaceRequired":`Escolha um espaço de trabalho primeiro.`,"draft.initializationFailed":`Não foi possível preencher o rascunho. Por favor, tente novamente em breve.`,"group.ungrouped":`Desagrupado`,"session.new":`Nova sessão`,"session.untitled":`Sem título`,"shortcut.noSession":`Selecione uma sessão primeiro`,"shortcut.closeDialog":`Feche primeiro a caixa de diálogo aberta`,"shortcut.closePanel":`Feche o painel aberto para voltar à sessão`,"shortcut.archivedReading":`Sessões arquivadas não têm avisos de não lido`,"shortcut.toggleRead":`Alternar lido/não lido`,"shortcut.readingUnavailable":`O estado de leitura está indisponível. Recarregue a página para voltar a conectar.`,"shortcut.noPicker":`Seletor de diretório indisponível`,"shortcut.directoryBusy":`Selecionando ou adicionando um espaço de trabalho`,"shortcut.noCompletedTurn":`Esta sessão não tem turno concluído`,"shortcut.forkFailed":`Não foi possível bifurcar a sessão. Tente novamente.`,"section.workspaces":`Espaços de trabalho`,"section.sessions":`Sessões`,"viewOptions.label":`Ver opções`,"groupBy.label":`Agrupar por`,"groupBy.workspace":`Espaço de trabalho`,"groupBy.workspaceTree":`Árvore do espaço de trabalho`,"groupBy.flat":`Em uma lista`,"orderBy.label":`Encomendar por`,"orderBy.manual":`Manuais`,"orderBy.updated":`Última atualização`,"filterBy.label":`Filtrar sessões`,"viewOptions.hideArchived":`Ocultar arquivado`,"viewOptions.showArchived":`Todas as conversas (mostrar arquivadas)`,"viewOptions.onlyArchived":`Somente arquivado`,"sessions.expand":`Mostrar mais {n} sessões`,"sessions.collapse":`Mostrar menos`,"empty.none":`Ainda não há sessões`,"empty.noneArchived":`Ainda não há sessões arquivadas`,"empty.viewOthers":`Ver outras sessões`,"empty.noMatches":`Nenhuma correspondência`,"workspace.add":`Adicionar espaço de trabalho`,"search.sessions.aria":`Buscar sessões`,"search.placeholder":`Pesquisar nomes de sessões`,"search.clear":`Limpar pesquisa`,"search.results.aria":`Resultados da pesquisa`,"search.pending":`Pesquisando histórico da sessão…`,"search.noMatches":`Nenhuma sessão correspondente`,"search.hasMore":`Mostrando os primeiros {n} resultados. Restrinja sua pesquisa.`,"menu.addWorkspace":`Adicionar espaço de trabalho…`,"picker.loading":`Carregando áreas de trabalho…`,"picker.search":`Buscar espaços de trabalho`,"picker.noResults":`Nenhum espaço de trabalho correspondente`,"conflict.named":`Já existe um espaço de trabalho chamado “{name}”.`,"folderError.title":`Não foi possível abrir a pasta`,"folderError.retry":`Escolha novamente`,"rename":`Renomear`,"rename.workspace.title":`Renomear espaço de trabalho`,"rename.session.title":`Renomear sessão`,"field.workspaceName":`Nome do espaço de trabalho`,"field.sessionName":`Nome da sessão`,"delete.workspace":`Excluir espaço de trabalho`,"delete.desc":`Isso remove “{name}” da lista de espaços de trabalho. A pasta e os logs de sessão serão mantidos. Suas sessões aparecerão em Desagrupado.`,"delete.pending":`Excluindo espaço de trabalho…`,"menu.fork":`Bifurcar sessão`,"menu.archiveSession":`Sessão de arquivamento`,"menu.unarchiveSession":`Desarquivar sessão`,"menu.archiveAllSessions":`Arquivar todas as sessões`,"toast.workspaceSessionsArchived.one":`{n} sessão arquivada`,"toast.workspaceSessionsArchived.other":`{n} sessões arquivadas`,"toast.workspaceSessionsArchivedFilter":`. Você pode `,"toast.workspaceSessionsActive.one":`{n} sessão ainda está em execução. Pare-a e tente novamente.`,"toast.workspaceSessionsActive.other":`{n} sessões ainda estão em execução. Pare-as e tente novamente.`,"toast.workspaceSessionsArchiveFailed":`Não foi possível arquivar. Tente novamente mais tarde.`,"menu.pinSession":`Fixar sessão`,"menu.unpinSession":`Desafixar sessão`,"menu.sessionId":`Copiar ID da sessão`,"toast.sessionIdCopied":`ID da sessão copiado`,"toast.sessionIdCopyFailed":`Falha na cópia. Tente novamente.`,"row.archived":`Arquivado`,"row.pinned":`Fixado`,"toast.archivedNotOpenable":`As sessões arquivadas não podem ser abertas. Desarquive-o para visualizar.`,"toast.archived":`Sessão arquivada. Você pode `,"toast.stoppedAndArchived":`Sessão interrompida e arquivada. Você pode `,"archive.confirm.title":`Parar e arquivar esta sessão?`,"archive.confirm.desc":`“{title}” ainda tem trabalho em andamento. O arquivamento interrompe primeiro; você pode restaurar a sessão posteriormente a partir do filtro “Todas as conversas (mostrar arquivadas)” na barra lateral, e o trabalho interrompido não será retomado por conta própria.`,"archive.confirm.activity":`Obra que será interrompida`,"archive.confirm.turn":`O turno em andamento`,"archive.confirm.subagents.one":`{n} subagente em execução: {names}`,"archive.confirm.subagents.other":`{n} executando subagentes: {names}`,"archive.confirm.jobs.one":`{n} trabalho em segundo plano: {names}`,"archive.confirm.jobs.other":`{n} trabalhos em segundo plano: {names}`,"archive.confirm.schedules.one":`{n} lembrete programado: {names}`,"archive.confirm.schedules.other":`{n} lembretes programados: {names}`,"archive.confirm.other.one":`{n} outro item de trabalho ({kind})`,"archive.confirm.other.other":`{n} outros itens de trabalho ({kind})`,"archive.confirm.listSeparator":`, `,"archive.confirm.action":`Pare e arquive`,"archive.confirm.pending":`Parando e arquivando…`,"toast.archivedUndo":`desfazer`,"toast.archivedOr":` ou `,"toast.archivedFilter":`filtrar sessões arquivadas`,"toast.pinFailed":`Não foi possível fixar. Tente novamente mais tarde.`,"toast.unpinFailed":`Não foi possível desafixar. Tente novamente mais tarde.`,"toast.createFailed":`Falha na nova sessão: {message}`,"toast.forkRequiresOpen":`Abra a sessão original para concluir a migração antes de criar uma ramificação.`,"toast.openForkSource":`Abrir sessão original`,"sessions.count.one":`{n} sessão`,"sessions.count.other":`{n} sessões`,"actions.workspace.aria":`Ações do espaço de trabalho para {name}`,"actions.session.aria":`Ações de sessão para {name}`,"actions.archive":`Arquivo`,"actions.unarchive":`Desarquivar`,"actions.pin":`Fixar`,"actions.unpin":`Desafixar`,"actions.newSession":`Nova sessão`,"actions.newSession.aria":`Nova sessão em {name}`,"status.running":`Correndo`,"status.subagentsRunning.one":`{n} subagente em execução`,"status.subagentsRunning.other":`{n} subagentes em execução`,"status.idle":`Inativo`,"status.waitingApproval":`Aguardando aprovação`,"status.planReview":`Plano aguardando revisão`,"status.waitingAnswer":`Esperando por resposta`,"status.compact.approval":`Aprovação`,"status.compact.planReview":`Revisão do plano`,"status.compact.answer":`Resposta`,"status.unread":`Não lido`,"status.failed":`Falha na execução`,"menu.markRead":`Marcar como lido`,"menu.markUnread":`Marcar como não lido`,"toast.readingFailed":`Não foi possível confirmar o estado de leitura. Tente novamente.`,"hover.created":`Criado {time}`,"hover.copied":`Copiado`,"date.ymd":`{y}-{m}-{d}`,"time.now":`agora`,"time.minutes":`{n}min`,"time.hours":`{n}h`,"time.days":`{n}d`,"time.months":`{n} mês`,"time.years":`{n}s`,"time.ago":`{t} atrás`};const NS=`workspace`;const inject=[`contextMenus`,`slots`,`sessions`,`workspaces`,`locale`,`remote`,`remote.directoryPicker`,`layout`,`shortcuts`,`remoteAccess`,`uiSession`,`uiSession.sessionStatus`];function apply(ctx,config){const sessions=ctx.get(`sessions`);const workspaces=ctx.get(`workspaces`);const viewHandle=createWorkspaceViewStore();const viewInstance=viewHandle.create();const viewStore={...viewHandle,create:()=>viewInstance};const rowToast=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)(null);let toastSeq=0;const notify=toast=>{rowToast.set({...toast,seq:++toastSeq})};const uiWorkspace=(__wtpWorkspaceService=new UiWorkspaceService(ctx,ctx.remote.directoryPicker,workspaces,sessions,viewInstance.actions,notify,config.recentViewLimit));ctx.slots.provideRoot({hooks:{workspaces:workspaces.list},keyedHooks:{workspaceAccess:(workspaceId,action)=>action===void 0?void 0:ctx.remoteAccess.source(`workspace`,workspaceId,action)}});ctx.effect(()=>ctx.locale.register(NS,{zh,en,ja,es,fr,de,ru,pt}),`ui-workspace: dictionaries`);const shortcutControls=createWorkspaceShortcutControls();const searchSessions=async(query,signal)=>{const result=await sessions.search(query,signal);if(!result.ok)throw new Error(result.error.message);return result.value};const flowSource=hole=>({getSnapshot:()=>ctx.slots.entries(hole).length>0,subscribe:listener=>ctx.slots.subscribe(hole,listener)});const browserFlowSource=flowSource(`sidebar.workspaces.directoryFlow`);const hostInfo={getSnapshot:()=>ctx.remote.$host,subscribe:listener=>ctx.on(`connection/reset`,listener)};const pickerFlowSource=flowSource(`conversation.hero.workspace.directoryFlow`);const factoryFlowSource=flowSource(`workspace.picker.directoryFlow`);const openSession=sessionId=>{uiWorkspace.openSession(sessionId)};const pinnedSet=derive(workspaces.list,snapshot=>new Set(snapshot.pinnedSessionIds));const archivedSet=derive(workspaces.list,snapshot=>new Set(snapshot.archivedSessionIds));const markSession=(sessionId,unread)=>{ctx.uiSession.sessionStatus.mark(sessionId,unread).catch(()=>{notify({kind:`readingFailed`})})};const renameRequest=derive(shortcutControls.state,state=>state.renameTarget);const archiveRequest=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)(null);const requestSessionRename=shortcutControls.rename;const unarchiveSession=sessionId=>{uiWorkspace.unarchiveSession(sessionId).catch(reason=>{console.warn(`session unarchive rejected:`,reason)})};const renameSession=async(sessionId,title)=>{const result=await sessions.using(sessionId,{source:`workspaceOperation`},reference=>reference.binding.session.rename(title));if(!result.ok)throw new Error(result.error.message)};const pinInjected=()=>({hooks:{pinned:pinnedSet,archived:archivedSet},pinSession:sessionId=>{uiWorkspace.pinSession(sessionId).catch(()=>{notify({kind:`pinFailed`})})},unpinSession:sessionId=>{uiWorkspace.unpinSession(sessionId).catch(()=>{notify({kind:`unpinFailed`})})}});ctx.on(`workspace/archive-followup-failed`,(sessionId,text)=>{if(archivedSet.getSnapshot().has(sessionId))notify({kind:`archived`,sessionId,message:text,tone:`warning`})});ctx.on(`workspace/archive-followup-settled`,sessionId=>{if(archivedSet.getSnapshot().has(sessionId))notify({kind:`archived`,sessionId})});const archiveNotice=async(sessionId,kind)=>{let message;try{message=await ctx.waterfall(`workspace/archive-notice`,sessionId,()=>Promise.resolve(void 0))}catch(error){console.warn(`session archive notice unavailable:`,error)}notify({kind,sessionId,...message===void 0?{}:{message:message.text,tone:message.tone}})};const archiveInjected=()=>({hooks:{archived:archivedSet},archiveSession:sessionId=>{uiWorkspace.archiveSession(sessionId).then(()=>archiveNotice(sessionId,`archived`)).catch(reason=>{const activity=activeSessionRefusal(reason);if(activity===void 0){console.warn(`session archive rejected:`,reason);return}const displayTitle=sessions.list.getSnapshot().byId[sessionId]?.displayTitle??sessionId;archiveRequest.set({sessionId,displayTitle,activity})})},unarchiveSession});installWorkspaceShortcuts(ctx,uiWorkspace,shortcutControls,archiveInjected().archiveSession,reason=>{notify({kind:`shortcutForkFailed`,reason})},markSession);const archiveConfirmInjected=()=>({hooks:{archiveRequest},settleSessionArchive:()=>{archiveRequest.set(null)},stopAndArchiveSession:async sessionId=>{await uiWorkspace.archiveSession(sessionId,{stopActivity:true});await archiveNotice(sessionId,`stoppedAndArchived`)}});const forkInjected=()=>({forkSession:sessionId=>{uiWorkspace.forkSession(sessionId,childId=>{ctx.get(`productAnalytics`)?.track(`branch_session_click`,{session_id:childId,parent_session_id:sessionId,click_position:`sidebar`})},{allowMigration:false}).catch(error=>{if(error instanceof Error&&error.name===`SessionForkError`&&error.rpcError.code===`session/migration-required`)notify({kind:`forkRequiresOpen`,sessionId})})}});const sessionIdInjected=()=>({copySessionId:async sessionId=>{notify({kind:await(0,_deepseek_ai_dsh_client_ui_primitives_client.writeClipboard)(sessionId)?`sessionIdCopied`:`sessionIdCopyFailed`})}});const renameInjected=()=>({requestSessionRename});const renameDialogInjected=()=>({hooks:{renameRequest},settleSessionRename:shortcutControls.closeRename,renameSession});registerToasts(ctx,viewStore,{undoArchive:unarchiveSession,showArchived:()=>{viewInstance.actions.setArchivedFilter(`show`)},openForkSource:sessionId=>{if(workspaces.list.getSnapshot().archivedSessionIds.includes(sessionId)){notify({kind:`archivedNotOpenable`});return}openSession(sessionId)}});const rowToastInjected=()=>({hooks:{toast:rowToast},dismissToast:()=>{rowToast.set(null)}});const workspaceActionRequest=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)(null);const requestWorkspaceAction=(workspaceId,displayTitle,action)=>{const workspace=workspaces.list.getSnapshot().items.find(row=>row.workspaceId===workspaceId);if(workspace===void 0||!ctx.remoteAccess.source(`workspace`,workspaceId,`workspace/${action}`).getSnapshot())return;workspaceActionRequest.set({action,workspaceId,displayTitle,storedTitle:workspace.title})};ctx.slots.inject(`contextMenu.icon`,function*(){for(const[key,Icon]of Object.entries({"workspace.rename":_deepseek_ai_dsh_client_ui_primitives_client.IconEditOutlineRegular,"workspace.delete":_deepseek_ai_dsh_client_ui_primitives_client.IconTrashOutlineRegular,"workspace.pin":_deepseek_ai_dsh_client_ui_primitives_client.IconPinOutlineRegular,"workspace.unpin":_deepseek_ai_dsh_client_ui_primitives_client.IconPinFillRegular,"workspace.archive":_deepseek_ai_dsh_client_ui_primitives_client.IconArchiveOutlineRegular,"workspace.unarchive":_deepseek_ai_dsh_client_ui_primitives_client.IconUnarchiveOutlineRegular,"workspace.fork":_deepseek_ai_dsh_client_ui_primitives_client.IconBranchOutlineRegular,"workspace.copy":_deepseek_ai_dsh_client_ui_primitives_client.IconCopyOutlineRegular,"workspace.markRead":_deepseek_ai_dsh_client_ui_primitives_client.IconMailReadOutlineRegular,"workspace.markUnread":_deepseek_ai_dsh_client_ui_primitives_client.IconMailUnreadOutlineRegular}))yield ctx.slots.register({name:`contextMenu.icon`,key},Icon)});ctx.effect(()=>ctx.contextMenus.register({id:`workspace.rename`,target:`workspace`,order:100,resolve:({workspaceId,displayTitle})=>ctx.remoteAccess.source(`workspace`,workspaceId,`workspace/rename`).getSnapshot()?[{id:`rename`,label:ctx.locale.bind(NS)(`rename`),icon:{key:`workspace.rename`},run:()=>{requestWorkspaceAction(workspaceId,displayTitle,`rename`)}}]:[]}),`workspace: rename menu action`);ctx.effect(()=>ctx.contextMenus.register({id:`workspace.delete`,target:`workspace`,order:300,resolve:({workspaceId,displayTitle})=>ctx.remoteAccess.source(`workspace`,workspaceId,`workspace/delete`).getSnapshot()?[{id:`delete`,label:ctx.locale.bind(NS)(`delete.workspace`),icon:{key:`workspace.delete`},danger:true,separatorBefore:true,run:()=>{requestWorkspaceAction(workspaceId,displayTitle,`delete`)}}]:[]}),`workspace: delete menu action`);const archiveAllSessions=workspaceId=>{uiWorkspace.archiveAllSessions(workspaceId).then(archived=>{notify({kind:`workspaceSessionsArchived`,count:archived.length});if(archived.length>0)ctx.emit(`workspace/sessions-archived`,archived)}).catch(reason=>{const failure=reason instanceof Error&&reason.name===`WorkspaceArchiveError`?reason.rpcError:void 0;if(failure?.code===`workspace/sessions-active`){notify({kind:`workspaceSessionsActive`,count:failure.details.sessions.length});return}console.warn(`workspace sessions archive rejected:`,reason);notify({kind:`workspaceSessionsArchiveFailed`})})};ctx.effect(()=>ctx.contextMenus.register({id:`workspace.archiveAllSessions`,target:`workspace`,order:250,resolve:({workspaceId})=>{if(!ctx.remoteAccess.source(`workspace`,workspaceId,`workspace/archiveAllSessions`).getSnapshot())return[];const snapshot=workspaces.list.getSnapshot();const archived=new Set(snapshot.archivedSessionIds);const members=snapshot.items.find(row=>row.workspaceId===workspaceId)?.sessionIds??[];return[{id:`archiveAllSessions`,label:ctx.locale.bind(NS)(`menu.archiveAllSessions`),icon:{key:`workspace.archive`},disabled:members.every(id=>archived.has(id)),run:()=>{archiveAllSessions(workspaceId)}}]}}),`workspace: archive sessions menu action`);const browserInjected=()=>({settleWorkspaceAction:()=>{workspaceActionRequest.set(null)},startSession:(workspaceId,options)=>{uiWorkspace.startSession(workspaceId,options)},open:openSession,searchSessions,searchResultLimit:sessions.searchResultLimit,requestSessionRename,notifyArchivedNotOpenable:()=>{notify({kind:`archivedNotOpenable`})},renameWorkspace:async(workspaceId,title)=>{await workspaces.rename(workspaceId,title)},deleteWorkspace:async workspaceId=>{await workspaces.delete(workspaceId)},insertWorkspaceBefore:async(workspaceId,beforeWorkspaceId)=>{await workspaces.insertBefore(workspaceId,beforeWorkspaceId)},unarchiveSession:async sessionId=>{await uiWorkspace.unarchiveSession(sessionId)},createWorkspace:input=>workspaces.create(input),requestSearch:shortcutControls.search,requestAddWorkspace:shortcutControls.add,closeAddWorkspace:shortcutControls.closeAdd,setDirectoryBusy:shortcutControls.directoryBusy,hooks:{workspaceActionRequest,contextMenuOpener:ctx.contextMenus.opener,directoryFlow:browserFlowSource,hostInfo,workspaceShortcuts:shortcutControls.state,shortcuts:ctx.shortcuts.catalog}});const pickerInjected=directoryFlow=>()=>({createWorkspace:input=>workspaces.create(input),hooks:{directoryFlow}});ctx.slots.inject(`sidebar.workspaces`,()=>ctx.slots.register({name:`sidebar.workspaces`,children:{"sidebar.workspaces.directoryFlow":{kind:`single`,scope:`root`},"sidebar.workspaces.session.row.action":{kind:`list`,scope:`root`},"sidebar.session.row.leading":{kind:`list`,scope:`root`,inline:true},"sidebar.session.row.trailing":{kind:`list`,scope:`root`,inline:true},"sidebar.session.row.hover":{kind:`list`,scope:`root`}},store:viewStore,inject:browserInjected,locale:NS},WorkspaceBrowser));ctx.slots.inject(`contextMenu.content`,()=>ctx.slots.register({name:`contextMenu.content`,key:`session`,children:{"sidebar.workspaces.session.menu.item":{kind:`list`,scope:`root`,inject:{hooks:{menuOpenState:menuOpenStateFactory,shortcuts:ctx.shortcuts.catalog}}}}},SessionMenu));registerSessionMenus(ctx,{...pinInjected(),...archiveInjected(),...renameInjected(),...forkInjected(),...sessionIdInjected(),markSession});ctx.slots.inject(`sidebar.workspaces.session.row.action`,function*(){yield ctx.slots.register({name:`sidebar.workspaces.session.row.action`,id:`archive`,order:100,locale:NS,inject:archiveInjected},ArchiveSessionRowButton);yield ctx.slots.register({name:`sidebar.workspaces.session.row.action`,id:`pin`,order:200,locale:NS,inject:pinInjected},PinSessionRowButton)});ctx.slots.inject(`shell.overlay`,function*(){yield ctx.slots.register({name:`shell.overlay`,id:`workspace.session-rename`,locale:NS,inject:renameDialogInjected},SessionRenameDialog);yield ctx.slots.register({name:`shell.overlay`,id:`workspace.session-archive`,locale:NS,inject:archiveConfirmInjected},SessionArchiveConfirmDialog);yield ctx.slots.register({name:`shell.overlay`,id:`workspace.row-toast`,inject:rowToastInjected,children:{"workspace.toast":{kind:`keyed`,scope:`root`}}},RowActionToast)});ctx.slots.inject(`conversation.hero.workspace`,()=>ctx.slots.register({name:`conversation.hero.workspace`,children:{"conversation.hero.workspace.directoryFlow":{kind:`single`,scope:`root`}},inject:pickerInjected(pickerFlowSource),locale:NS},WorkspacePicker));ctx.slots.registerFactory({name:`workspace.picker`,scope:`root`,children:{"workspace.picker.directoryFlow":{kind:`single`,scope:`root`}},inject:pickerInjected(factoryFlowSource),locale:NS},WorkspacePickerFactory)
+			// 插件页的配置入口：落盘位置 + 创建 worktree 后的会话行为；复用 /config API。
+			ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
+				name: "plugins.bundle.config",
+				key: "dsh-worktree-panel",
+				locale: NS,
+				inject: () => ({})
+			}, __wtpPluginConfig));
+			// Slash 命令（ctx.inputTriggers 存在时）：/wtfix <任务>、/wtfeat <任务>。
+			const __wtpInputTriggers = ctx.get("inputTriggers");
+			if (__wtpInputTriggers) {
+				ctx.effect(() => __wtpInputTriggers.registerSource({
+					trigger: "/",
+					name: "worktree",
+					order: 30,
+					candidates: (s, req) => {
+						let q = String(req.query || "").toLowerCase();
+						if (q.charAt(0) === "/") q = q.slice(1);
+						const all = [
+							{ name: "wtfix", description: "创建 worktree 修复问题", value: "wtfix" },
+							{ name: "wtfeat", description: "创建 worktree 实现功能", value: "wtfeat" }
+						];
+						return Promise.resolve(q === "" ? all : all.filter((c) => c.name.indexOf(q) >= 0 || q.indexOf(c.name) >= 0));
+					},
+					onPick: (pick) => {
+						const v = pick && pick.candidate && pick.candidate.value;
+						if (v === "wtfix") return { text: "创建 worktree 修复：" };
+						if (v === "wtfeat") return { text: "创建 worktree 实现：" };
+						return void 0;
+					},
+					matchSpace: (_s, token) => {
+						const t = String(token || "").trim();
+						if (t === "/wtfix") return { text: "创建 worktree 修复：" };
+						if (t === "/wtfeat") return { text: "创建 worktree 实现：" };
+						return void 0;
+					},
+					matchEnter: (_s, line) => {
+						const l = String(line || "").trim();
+						if (l === "/wtfix" || l.indexOf("/wtfix ") === 0) return { text: "创建 worktree 修复：" };
+						if (l === "/wtfeat" || l.indexOf("/wtfeat ") === 0) return { text: "创建 worktree 实现：" };
+						return void 0;
+					}
+				}), "ui-workspace: worktree slash commands");
+			}
+		}function activeSessionRefusal(reason){if(!(reason instanceof Error)||reason.name!==`WorkspaceArchiveError`)return void 0;const{rpcError}=reason;return rpcError.code===`workspace/session-active`?rpcError.details.activity:void 0}exports.apply=apply;exports.inject=inject;return module.exports},meta:()=>({stylesheets:{"src/client/rows/WorkspaceBrowser.module.css":{text:context=>`.bhn1Oq_root{--workspace-toolbar-height:36px;--workspace-toolbar-gap:0px;box-sizing:border-box;flex-direction:column;flex:1;min-height:0;display:flex;position:relative}.bhn1Oq_root:not(.bhn1Oq_rail){flex:none;max-height:100cqh}.bhn1Oq_root:not(.bhn1Oq_rail):has(.bhn1Oq_searchExpanded){height:100cqh}.bhn1Oq_iconButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_iconButton:focus-visible,.bhn1Oq_searchButton:focus-visible,.bhn1Oq_clearButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}@media (hover:hover){.bhn1Oq_iconButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_viewOptionsMenu{min-width:200px}.bhn1Oq_sectionHeader{height:var(--workspace-toolbar-height);padding-left:var(--dsh-sidebar-row-padding);margin-bottom:var(--workspace-toolbar-gap);box-sizing:border-box;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-tertiary);flex:none;justify-content:flex-end;align-items:center;gap:4px;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion{transition:margin-right .18s var(--ds-ease-in-out), padding-inline .18s var(--ds-ease-in-out), gap .18s var(--ds-ease-in-out)}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:not(:has(.bhn1Oq_searchExpanded)){margin-right:-4px;padding-right:1px}.bhn1Oq_sectionLabel{white-space:nowrap;opacity:1;visibility:visible;min-width:0;max-width:45%;transition:max-width .18s var(--ds-ease-in-out), margin-right .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;line-height:20px;position:relative;left:-1px;overflow:hidden}.bhn1Oq_sectionLabelHidden{opacity:0;visibility:hidden;max-width:0;margin-right:-4px;transition-delay:0s,0s,0s,0s,.18s;transform:translate(-4px)}.bhn1Oq_searchSlot{box-sizing:border-box;min-width:0;max-width:28px;transition:max-width .18s var(--ds-ease-in-out), padding-left .18s var(--ds-ease-in-out);flex:1;align-items:center;margin-left:auto;padding-left:0;display:flex}.bhn1Oq_searchSlotExpanded{max-width:100%;padding-left:0}.bhn1Oq_headerActions{opacity:1;visibility:visible;max-width:96px;transition:max-width .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;align-items:center;gap:4px;display:flex;overflow:hidden}.bhn1Oq_headerActionsHidden{opacity:0;visibility:hidden;pointer-events:none;max-width:0;transition-delay:0s,0s,0s,.18s;transform:translate(4px)}.bhn1Oq_search{box-sizing:border-box;border-radius:var(--dsw-radius-sm);cursor:text;width:100%;height:28px;color:var(--dsw-alias-label-secondary);transition:width .18s var(--ds-ease-in-out), padding .18s var(--ds-ease-in-out), border-color .18s var(--ds-ease-in-out), background-color .18s var(--ds-ease-in-out);background:0 0;border:none;flex:none;align-items:center;gap:0;margin:0;padding:0;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:has(.bhn1Oq_searchExpanded){padding-inline:calc(var(--dsh-sidebar-paint-inset) + 1px);gap:0;margin-right:0}.bhn1Oq_sectionHeader .bhn1Oq_wide.bhn1Oq_sectionLabelHidden{margin-right:0}.bhn1Oq_searchExpanded{border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);width:100%;height:32px;color:var(--dsw-alias-label-tertiary);background:0 0;margin-inline:0;padding:0 4px 0 0}.bhn1Oq_searchButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:inherit;background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_searchExpanded .bhn1Oq_searchButton{width:28px;height:32px}@media (hover:hover){.bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}.bhn1Oq_searchExpanded .bhn1Oq_searchButton:hover{background:0 0}}.bhn1Oq_searchInput{opacity:0;pointer-events:none;width:0;min-width:0;color:var(--dsw-alias-label-primary);transition:opacity .12s var(--ds-ease-in-out);background:0 0;border:none;outline:none;flex:1;font-size:13px;line-height:18px}.bhn1Oq_searchExpanded .bhn1Oq_searchInput{opacity:1;pointer-events:auto;margin-left:-2px}.bhn1Oq_searchInput::placeholder{color:var(--dsw-alias-label-tertiary)}.bhn1Oq_clearButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:24px;height:24px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}@media (hover:hover){.bhn1Oq_clearButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_rail .bhn1Oq_sectionHeader{justify-content:flex-start;gap:0;margin-bottom:12px;padding-left:0}.bhn1Oq_rail .bhn1Oq_headerActions{max-width:none}.bhn1Oq_rail .bhn1Oq_iconButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}.bhn1Oq_rail .bhn1Oq_search{border-radius:var(--dsw-radius-md);background:0 0;border-color:#0000;gap:0;width:36px;height:36px;margin:0 0 12px;padding:0}.bhn1Oq_rail .bhn1Oq_searchButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}@media (hover:hover){.bhn1Oq_rail .bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_listArea{flex-direction:column;flex:1;min-height:0;display:flex;overflow:visible}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_listArea{margin-left:-4px;margin-right:calc(2px - var(--dsh-sidebar-inline-padding));padding-left:4px;padding-right:calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px);scrollbar-gutter:stable;display:block;overflow:hidden auto}@container scroll-state(scrollable:bottom){.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_listArea{overflow-y:hidden}}.bhn1Oq_treeBody{flex-direction:column;flex:1;min-height:0;display:flex;position:relative}.bhn1Oq_wide{animation:bhn1Oq_wide-in .2s var(--ds-ease-in-out)}@keyframes bhn1Oq_wide-in{0%{opacity:0}}.bhn1Oq_list{flex:1;min-height:0;padding-bottom:16px;overflow:visible}.bhn1Oq_flatList>*+*,.bhn1Oq_searchTree>[role=treeitem]+[role=treeitem],.bhn1Oq_groupSection>*+*{margin-top:2px}.bhn1Oq_searchStatus{color:var(--dsw-alias-label-tertiary);padding:10px 12px;font-size:12px;line-height:18px}.bhn1Oq_skeletonRow{align-items:flex-start;gap:var(--dsh-sidebar-label-gap);box-sizing:border-box;min-height:48px;padding:6px var(--dsh-sidebar-row-padding) 7px;display:flex}.bhn1Oq_skeletonDot{corner-shape:round;border-radius:50%;flex:none;width:16px;height:16px}.bhn1Oq_skeletonBars{flex-direction:column;flex:1;gap:6px;min-width:0;display:flex}.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{background:var(--dsw-alias-bg-skeleton);animation:2s cubic-bezier(.36,0,.64,1) infinite bhn1Oq_search-skeleton}.bhn1Oq_skeletonBar{border-radius:var(--dsw-radius-xs);width:65%;height:16px}.bhn1Oq_skeletonBarWide{width:90%;height:13px}@keyframes bhn1Oq_search-skeleton{0%{opacity:1}40%{opacity:.6}80%,to{opacity:1}}.bhn1Oq_groupSection{position:relative}.bhn1Oq_groupSection+.bhn1Oq_groupSection{margin-top:4px}.bhn1Oq_listTopDropIndicator,.bhn1Oq_workspaceDropBefore:before,.bhn1Oq_workspaceDropAfter:after{content:"";z-index:1;background:linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat, linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat, linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;pointer-events:none;height:12px;position:absolute;left:0;right:0}.bhn1Oq_listTopDropIndicator{top:-8px}.bhn1Oq_listTopDropActive>.bhn1Oq_workspaceDropBefore:first-child:before{display:none}.bhn1Oq_workspaceDropBefore:before{top:-8px}.bhn1Oq_workspaceDropAfter:after{bottom:-8px}.bhn1Oq_sessionOverflowButton{border-radius:var(--dsw-radius-sm);width:100%;height:28px;padding:0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent,0px));cursor:pointer;text-align:left;color:var(--dsw-alias-label-tertiary);background:0 0;border:none;font-size:12px}.bhn1Oq_groupSection>.bhn1Oq_sessionOverflowButton{margin-top:0}@media (hover:hover){.bhn1Oq_sessionOverflowButton:hover{color:var(--dsw-alias-label-secondary);background:0 0}}.bhn1Oq_empty{color:var(--dsw-alias-label-tertiary);padding:16px 12px;font-size:13px}.bhn1Oq_emptyState{color:var(--dsw-alias-label-tertiary);flex-direction:column;align-items:center;gap:8px;margin-top:80px;padding:0 12px;font-size:13px;line-height:20px;display:flex}.bhn1Oq_emptyState>svg{color:var(--dsw-alias-label-caption);margin-bottom:4px}.bhn1Oq_emptyAction{cursor:pointer;color:var(--dsw-alias-link);background:0 0;border:none;padding:0;font-size:13px;line-height:20px}.bhn1Oq_renameInput{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg);width:100%;height:44px;color:var(--dsw-alias-label-primary);background:0 0;outline:none;padding:7px 14px;font-size:14px;font-weight:400;line-height:22px}.bhn1Oq_renameInput:disabled{color:var(--dsw-alias-label-dimmed)}.bhn1Oq_renameError{color:var(--dsw-alias-state-error-primary);margin-top:8px;font-size:12px;line-height:18px}.bhn1Oq_deleteAction:not(:disabled){color:var(--dsw-alias-state-error-primary)}.bhn1Oq_deleteStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.bhn1Oq_archiveActivity{color:var(--dsw-alias-label-primary);margin:0 0 8px;padding-left:18px;font-size:13px;line-height:20px}.bhn1Oq_archiveActivity li{overflow-wrap:anywhere}@media (pointer:coarse){.bhn1Oq_searchInput,.bhn1Oq_renameInput{font-size:16px}}@media (prefers-reduced-motion:reduce){.bhn1Oq_wide,.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{animation:none}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion,.bhn1Oq_search,.bhn1Oq_sectionLabel,.bhn1Oq_searchSlot,.bhn1Oq_searchInput,.bhn1Oq_headerActions{transition:none}}`},"src/client/rows/Rows.module.css":{text:context=>`.YDXeBa_projectRow,.YDXeBa_sessionRow{align-items:center;gap:var(--dsh-sidebar-label-gap);border-radius:var(--dsw-radius-md);border-inline:var(--dsh-sidebar-paint-inset) solid transparent;box-sizing:border-box;padding:0 8px;cursor:pointer;-webkit-user-select:none;user-select:none;color:var(--dsw-alias-label-primary);background-clip:padding-box;padding-inline-start:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + var(--dsh-workspace-indent,0px));display:flex}@media (hover:hover){.YDXeBa_projectRow:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}.YDXeBa_sessionRow.YDXeBa_selected{background-color:var(--dsw-alias-interactive-bg-hover)}.YDXeBa_dragPreview{background:var(--dsw-specific-sidebar-fill)}.YDXeBa_searchResultRow{box-sizing:border-box;border-radius:var(--dsw-radius-lg);width:100%;min-height:48px;padding:4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));border:none;border-inline:var(--dsh-sidebar-paint-inset) solid transparent;cursor:pointer;text-align:left;color:var(--dsw-alias-label-primary);background:padding-box padding-box;flex-direction:column;align-items:stretch;display:flex}@media (hover:hover){.YDXeBa_searchResultRow:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}.YDXeBa_searchResultRow.YDXeBa_selected{background-color:var(--dsw-alias-interactive-bg-hover)}.YDXeBa_searchResultHeading{align-items:center;min-width:0;display:flex}.YDXeBa_searchResultTitle{min-width:0;margin:0 var(--dsh-sidebar-label-gap);text-overflow:ellipsis;white-space:nowrap;flex:0 auto;font-size:14px;line-height:20px;overflow:hidden}.YDXeBa_searchResultMeta{min-width:0;margin-left:calc(16px + var(--dsh-sidebar-label-gap));align-items:center;gap:6px;display:flex}.YDXeBa_searchResultWorkspace,.YDXeBa_searchResultSnippet{text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:17px;overflow:hidden}.YDXeBa_searchResultWorkspace{max-width:40%;color:var(--dsw-alias-label-tertiary);flex:none}.YDXeBa_searchResultWorkspace:only-child{max-width:100%}.YDXeBa_searchResultSnippet{min-width:0;color:var(--dsw-alias-label-secondary);flex:1}.YDXeBa_projectRow{box-sizing:border-box;align-items:center;height:32px}.YDXeBa_projectRow .YDXeBa_rowActions{height:20px}.YDXeBa_sessionRow{gap:0;height:32px}.YDXeBa_sessionRow .YDXeBa_title{margin:0 12px 0 var(--dsh-sidebar-label-gap)}.YDXeBa_slot{width:16px;height:20px;color:var(--dsw-alias-label-tertiary);flex:none;justify-content:center;align-items:center;display:inline-flex}.YDXeBa_visuallyHidden{clip:rect(0 0 0 0);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}.YDXeBa_folderActive{color:var(--dsw-alias-state-business-primary)}.YDXeBa_projectRow .YDXeBa_chevron{display:none}@media (hover:hover){.YDXeBa_projectRow:hover .YDXeBa_chevron{display:inline-flex}.YDXeBa_projectRow:hover .YDXeBa_folder{display:none}}.YDXeBa_arrow{transition:transform .15s var(--ds-ease-in-out)}.YDXeBa_arrowOpen{transform:rotate(90deg)}.YDXeBa_projectText{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.YDXeBa_title{text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:14px;line-height:20px;overflow:hidden}.YDXeBa_renameInput{border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-button-elevated-fill);min-width:0;color:inherit;outline:none;padding:0 2px;font-size:14px;line-height:20px}.YDXeBa_sessionRow .YDXeBa_title{flex:1}.YDXeBa_meta{text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px;overflow:hidden}.YDXeBa_time{color:var(--dsw-alias-label-tertiary);flex:none;margin-inline-end:-1px;font-size:10px;line-height:16px}.YDXeBa_pinIndicator{width:16px;height:20px;color:var(--dsw-alias-label-caption);flex:none;justify-content:center;align-items:center;margin-left:6px;display:inline-flex}.YDXeBa_sessionRow.YDXeBa_archived .YDXeBa_title,.YDXeBa_searchResultRow.YDXeBa_archived .YDXeBa_searchResultTitle,.YDXeBa_searchResultRow.YDXeBa_archived .YDXeBa_searchResultWorkspace,.YDXeBa_searchResultRow.YDXeBa_archived .YDXeBa_searchResultSnippet{color:var(--dsw-alias-label-caption)}.YDXeBa_dot{flex:none}.YDXeBa_rowActions{flex:none;align-items:center;gap:12px;display:none}.YDXeBa_sessionRow .YDXeBa_rowActions{margin-left:1px}@media (hover:hover){.YDXeBa_projectRow:hover .YDXeBa_rowActions,.YDXeBa_searchResultRow:hover .YDXeBa_rowActions{display:inline-flex}}.YDXeBa_projectRow.YDXeBa_menuOpen .YDXeBa_rowActions{display:inline-flex}.YDXeBa_rowQuickActions{display:contents}.YDXeBa_searchResultHeading .YDXeBa_rowActions{margin-left:auto}.YDXeBa_rowResting{color:var(--dsw-alias-label-tertiary);flex:none;align-items:center;gap:6px;display:inline-flex}.YDXeBa_rowResting .YDXeBa_pinIndicator{margin-left:0}@media (hover:hover){.YDXeBa_sessionRow:hover{background-color:var(--dsw-alias-interactive-bg-hover)}.YDXeBa_sessionRow:hover .YDXeBa_rowActions,.YDXeBa_sessionRow.YDXeBa_menuOpen .YDXeBa_rowActions,html[data-input-modality=keyboard] .YDXeBa_sessionRow:focus-within .YDXeBa_rowActions{display:inline-flex}.YDXeBa_sessionRow:hover .YDXeBa_rowResting,.YDXeBa_sessionRow.YDXeBa_menuOpen .YDXeBa_rowResting,html[data-input-modality=keyboard] .YDXeBa_sessionRow:focus-within .YDXeBa_rowResting{display:none}.YDXeBa_sessionRow:hover .YDXeBa_title,.YDXeBa_sessionRow.YDXeBa_menuOpen .YDXeBa_title{text-overflow:clip}}@media (hover:none){.YDXeBa_projectRow .YDXeBa_rowActions,.YDXeBa_searchResultRow .YDXeBa_rowActions,.YDXeBa_sessionRow .YDXeBa_rowActions{display:inline-flex}.YDXeBa_sessionRow .YDXeBa_timestamp,.YDXeBa_sessionRow:has(.YDXeBa_pinnedAction) .YDXeBa_pinIndicator,.YDXeBa_projectRow[aria-expanded=false] .YDXeBa_rowActions{display:none}.YDXeBa_sessionRow .YDXeBa_rowQuickActions>[data-slot]>*,.YDXeBa_sessionRow .YDXeBa_rowQuickActions>[data-slot]>[data-slot-item]>*{display:var(--workspace-touch-action-display,none)}.YDXeBa_sessionRow .YDXeBa_pinnedAction{--workspace-touch-action-display:inline-flex;order:-1}}.YDXeBa_projectRow.YDXeBa_menuOpen,.YDXeBa_sessionRow.YDXeBa_menuOpen{background-color:var(--dsw-alias-interactive-bg-hover)}.YDXeBa_sessionRow.YDXeBa_dropBefore,.YDXeBa_sessionRow.YDXeBa_dropAfter{position:relative}.YDXeBa_sessionRow.YDXeBa_dropBefore:before,.YDXeBa_sessionRow.YDXeBa_dropAfter:after{content:"";z-index:1;left:calc(-1 * var(--dsh-sidebar-paint-inset));right:calc(4px - var(--dsh-sidebar-paint-inset));background:linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat, linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat, linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;pointer-events:none;height:12px;position:absolute}.YDXeBa_sessionRow.YDXeBa_dropBefore:before{top:-7px}.YDXeBa_sessionRow.YDXeBa_dropAfter:after{bottom:-7px}.YDXeBa_hoverContent{flex-direction:column;gap:8px;display:flex}.YDXeBa_hoverTitle{color:var(--dsw-alias-hovercard-label-primary);overflow-wrap:break-word;font-size:14px;line-height:20px}.YDXeBa_hoverPath{color:var(--dsw-alias-hovercard-label-secondary);word-break:break-all;font-size:12px;line-height:16px}.YDXeBa_hoverTime{color:var(--dsw-alias-hovercard-label-secondary);font-size:12px;line-height:16px}.YDXeBa_hoverStatus{color:var(--dsw-alias-hovercard-label-tertiary);align-items:center;gap:8px;font-size:12px;line-height:20px;display:flex}.YDXeBa_hoverArchived svg{flex-shrink:0;margin:0 -4px}.YDXeBa_iconButton{border-radius:var(--dsw-radius-xs);cursor:pointer;width:24px;height:24px;color:var(--dsw-alias-label-tertiary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;margin:-4px;padding:0;display:inline-flex}.YDXeBa_iconButton>svg{width:14px;height:14px}.YDXeBa_iconButton:focus-visible{outline-offset:-2px}@media (hover:hover){.YDXeBa_iconButton:hover{color:var(--dsw-alias-label-primary)}}.YDXeBa_chevron{color:var(--dsw-alias-label-caption)}@media (prefers-reduced-motion:reduce){.YDXeBa_arrow{transition:none;animation:none}}`},"src/client/WorkspacePicker.module.css":{text:context=>`._G5b-a_modalAction{min-width:72px}._G5b-a_modalError,._G5b-a_menuStatus{margin-top:8px;font-size:12px;line-height:18px}._G5b-a_modalError{color:var(--dsw-alias-state-error-primary)}._G5b-a_menuStatus,._G5b-a_pathSuffix{color:var(--dsw-alias-label-secondary)}._G5b-a_disambiguated{gap:4px;min-width:0;display:flex}._G5b-a_title,._G5b-a_pathSuffix{text-overflow:ellipsis;min-width:0;overflow:hidden}._G5b-a_pathSuffix{flex:none;max-width:75%}`}}})});
+//# sourceMappingURL=client.js.map
