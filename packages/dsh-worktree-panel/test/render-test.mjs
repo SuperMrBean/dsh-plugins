@@ -58,6 +58,8 @@ const fakeDocument = {
 }
 const fakeWindow = {
   document: fakeDocument,
+  addEventListener() {}, removeEventListener() {}, confirm: () => true,
+  setTimeout, clearTimeout,
   __wtpInitialTree: null, // seeded below once the fixture exists
   __ModuleLoader__: {
     load: ({ id, factory }) => {
@@ -211,6 +213,8 @@ const treeFixture = {
 }
 globalThis.fetch = async () => ({ ok: true, json: async () => treeFixture })
 fakeWindow.__wtpInitialTree = treeFixture
+globalThis.window = fakeWindow
+globalThis.document = fakeDocument
 
 // ---- hooks ----
 const selectorHook = (state) => (selector) => selector(state)

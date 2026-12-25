@@ -410,36 +410,170 @@ const HELPERS = `
 			var api = (0, react.useMemo)(() => __wtpApi(), []);
 			// Test seam (browser never sets it): SSR/render tests seed the initial tree.
 			var initialTree = typeof window !== "undefined" && window.__wtpInitialTree ? window.__wtpInitialTree : null;
-			var [tree, setTree] = (0, react.useState)(initialTree ? { repos: initialTree.repos || [], workspaces: initialTree.workspaces || [] } : { repos: [], workspaces: [] });
+			var [tree, setTreeState] = (0, react.useState)(initialTree ? { repos: initialTree.repos || [], workspaces: initialTree.workspaces || [] } : { repos: [], workspaces: [] });
+			var treeStateRef = (0, react.useRef)(tree);
+			treeStateRef.current = tree;
+			var setTree = (next) => {
+				var state = reloadRef.current;
+				setTreeState((prev) => {
+					var value = typeof next === "function" ? next(prev) : next;
+					if (state !== null) state.currentTree = value;
+					return value;
+				});
+			};
 			var [config, setConfigState] = (0, react.useState)({ worktreeRoot: "" });
-			var [actionError, setActionError] = (0, react.useState)(null);
+			var [actionError, setActionErrorState] = (0, react.useState)(null);
+			var setActionError = (message) => {
+				if (reloadRef.current !== null) reloadRef.current.error = message;
+				setActionErrorState(message);
+			};
 			var [branchPickerOpen, setBranchPickerOpen] = (0, react.useState)(null);
 			var [newBranch, setNewBranch] = (0, react.useState)("");
 			var [dialog, setDialog] = (0, react.useState)(null);
 			// 会话分组：宿主文件持久化（worktree-panel-groups.json）。
 			var [groups, setGroups] = (0, react.useState)([]);
 			var [groupsReady, setGroupsReady] = (0, react.useState)(true);
-			// 防抖 + 在途守卫：避免一次操作触发多个 /tree 拉取造成闪烁。
-			var loadingRef = (0, react.useRef)(false);
-			var debounceRef = (0, react.useRef)(null);
+			// /tree 是独立于官方 workspace 流的拓扑快照。只用一个在途守卫会丢掉操作后的刷新，
+			// 也会让旧响应覆盖新拓扑。请求串行：手动操作等在途请求结束后再取，空闲时的触发器合并。
+			// 旧 generation 的响应只允许清除自己的错误，不能提交 tree 或关闭新一轮的错误反馈。
+			var reloadRef = (0, react.useRef)(null);
+			if (reloadRef.current === null) reloadRef.current = {
+				generation: 0, committed: 0, pending: false, queued: null, timer: null, disposed: false, error: null, committedTree: null,
+				currentTree: treeStateRef.current, optimisticTree: null, optimisticVersion: 0, setGeneration: 0, requestError: null,
+				settings: { root: config.worktreeRoot }
+			};
+			reloadRef.current.error = actionError;
+			// 显式用户状态的更新只合并 workspaceId；若已有刷新提交了新快照，以新快照
+			// 为底，不能把挂靠信息写回旧树后反过来覆盖更新的 branch/dirty 状态。
+			var applyWorktreeWorkspaceId = (repoName, worktreeName, workspaceId) => {
+				var state = reloadRef.current;
+				var base = state.committedTree !== null ? state.committedTree : state.optimisticTree || state.currentTree;
+				if (!base || !Array.isArray(base.repos)) return;
+				var patchRepos = (repos) => repos.map((rr) => rr.name === repoName ? {
+					...rr, worktrees: (rr.worktrees || []).map((w) => w.name === worktreeName ? { ...w, workspaceId } : w)
+				} : rr);
+				state.optimisticTree = { ...base, repos: patchRepos(base.repos) };
+				state.optimisticVersion++;
+				state.setGeneration++;
+				setTree((prev) => ({ ...prev, repos: patchRepos(prev.repos || []) }));
+			};
+			reloadRef.current.applyWorktreeWorkspaceId = applyWorktreeWorkspaceId;
 			var reload = (0, react.useCallback)(() => {
-				if (loadingRef.current) return;
-				loadingRef.current = true;
-				api.tree().then((t) => {
-					setTree(t || { repos: [], workspaces: [] });
-					setConfigState({ worktreeRoot: t && typeof t.worktreeRoot === "string" ? t.worktreeRoot : "" });
-					setActionError(null);
-				}).catch((e) => {
-					setActionError(String((e && e.message) || e));
-				}).finally(() => {
-					loadingRef.current = false;
+				var state = reloadRef.current;
+				if (state.disposed) return Promise.resolve();
+				if (state.queued !== null) {
+					var run = state.queued;
+					state.queued = null;
+					run();
+				}
+				var committedTree = state.committedTree;
+				if (committedTree !== null && state.optimisticTree === null) setTree((prev) => prev === committedTree ? prev : committedTree);
+				if (state.pending) return Promise.resolve();
+				state.pending = true;
+				var generation = ++state.generation;
+				// 真正发出查询前恢复权威快照：排队中的旧闭包可能已经改了 React 状态。
+				if (state.committedTree !== null && state.optimisticTree === null) {
+					var committedTree = state.committedTree;
+					setTree((prev) => prev === committedTree ? prev : committedTree);
+				}
+				var request = Promise.resolve().then(() => api.tree()).then((t) => {
+					if (reloadRef.current !== state || state.disposed || generation < state.committed) return;
+					if (!t || !Array.isArray(t.repos)) {
+						var invalid = "无效的拓扑响应";
+						state.requestError = invalid;
+						state.error = invalid;
+						setActionError(invalid);
+						return;
+					}
+					// 每个成功响应都作废此前发出的查询结果，即使分支名没变。
+					// 注册成功的乐观 workspaceId 仅作为新响应的补丁，不能丢也不能回流旧 branch。
+					state.committed = state.generation;
+					var nextTree = t;
+					if (state.optimisticVersion > 0) {
+						var optimisticRepos = new Map((state.optimisticTree?.repos || []).flatMap((repo) => (repo.worktrees || []).map((wt) => [[repo.name, wt.name], wt.workspaceId])));
+						nextTree = { ...t, repos: (t.repos || []).map((repo) => ({ ...repo, worktrees: (repo.worktrees || []).map((wt) => {
+							var workspaceId = wt.workspaceId ?? optimisticRepos.get(repo.name + "\0" + wt.name);
+							return workspaceId == null ? wt : { ...wt, workspaceId };
+						}) })) };
+					}
+					state.optimisticTree = null;
+					state.optimisticVersion = 0;
+					state.currentTree = nextTree;
+					state.committedTree = nextTree;
+					var setGeneration = ++state.setGeneration;
+					setTree((prev) => {
+						if (setGeneration !== state.setGeneration) return prev;
+						return nextTree;
+					});
+					setConfigState({ worktreeRoot: typeof t.worktreeRoot === "string" ? t.worktreeRoot : "" });
+					if (state.requestError !== null && state.error === state.requestError) {
+						state.error = null;
+						setActionError(null);
+					}
+					state.requestError = null;
+				}, (e) => {
+					if (reloadRef.current !== state || state.disposed || generation < state.committed) return;
+					var message = String((e && e.message) || e);
+					state.requestError = message;
+					state.error = message;
+					setActionError(message);
+				}).then(() => {
+					if (reloadRef.current !== state) return;
+					state.pending = false;
+					if (state.disposed) return;
+					// 已提交的最新快照仍是权威状态；旧闭包里的 setTree 不能在其后再把
+					// 它改回旧分支，即使那次状态更新被排队到刷新结束之后。
+					var committedTree = state.committedTree;
+					if (committedTree !== null && state.optimisticTree === null) setTree((prev) => prev === committedTree ? prev : committedTree);
+					if (state.timer !== null) window.clearTimeout(state.timer);
+					state.timer = null;
+					if (state.queued !== null || generation < state.generation) return reload();
 				});
+				return request;
 			}, [api]);
-			var reloadDebounced = (0, react.useCallback)(() => {
-				if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
-				debounceRef.current = window.setTimeout(() => { debounceRef.current = null; reload(); }, 250);
+			// mutation 应答到达后立即取新快照；普通触发器只安排一次尾部刷新，不丢在途期间的多次变更。
+			var reloadDebounced = (0, react.useCallback)((immediate) => {
+				var state = reloadRef.current;
+				if (state.disposed) return;
+				var committedTree = state.committedTree;
+				if (committedTree !== null && state.optimisticTree === null) setTree((prev) => prev === committedTree ? prev : committedTree);
+				if (immediate === true) {
+					if (state.timer !== null) window.clearTimeout(state.timer);
+					state.timer = null;
+					if (!state.pending) state.queued = null;
+					reload();
+					return;
+				}
+				// 在途期间多次触发只排一个尾部刷新。pending 完成时会先消费 queued，
+				// 再释放 pending 并重新进入 reload，读到的必然是那时的新快照。
+				if (state.pending) {
+					if (state.queued === null) state.queued = () => reload();
+					return;
+				}
+				var run = () => reload();
+				state.queued = run;
+				state.timer = window.setTimeout(() => {
+					if (reloadRef.current !== state || state.disposed) return;
+					state.timer = null;
+					run();
+				}, 250);
 			}, [reload]);
-			(0, react.useEffect)(() => { reload(); }, [reload]);
+			var reloadEffectsInstalled = false;
+			(0, react.useEffect)(() => {
+				var state = reloadRef.current;
+				state.disposed = false;
+				reloadEffectsInstalled = true;
+				reloadRef.current.trigger = (immediate) => {
+					if (reloadEffectsInstalled) reloadDebounced(immediate);
+				};
+				return () => {
+					reloadEffectsInstalled = false;
+					state.disposed = true;
+					if (state.timer !== null) window.clearTimeout(state.timer);
+					state.timer = null;
+					state.queued = null;
+				};
+			}, [reload]);
 			var reloadGroups = (0, react.useCallback)(() => {
 				api.groups().then((r) => {
 					setGroups(r && Array.isArray(r.groups) ? r.groups : []);
@@ -459,7 +593,7 @@ const HELPERS = `
 				setActionError(String((e && e.message) || e));
 				throw e;
 			}), [api]);
-			return { api, tree, setTree, reload, reloadDebounced, actionError, setActionError, branchPickerOpen, setBranchPickerOpen, newBranch, setNewBranch, dialog, setDialog, config, groups, groupsReady, reloadGroups, mutateGroups };
+			return { api, tree, setTree, applyWorktreeWorkspaceId, reload, reloadDebounced, actionError, setActionError, branchPickerOpen, setBranchPickerOpen, newBranch, setNewBranch, dialog, setDialog, config, groups, groupsReady, reloadGroups, mutateGroups };
 		}
 		/** Worktree 状态小圆点（默认隐藏，悬停浮现）。 */
 		function __wtpStatus({ dirty, t }) {
@@ -1070,7 +1204,7 @@ const HELPERS = `
 				setBusy(n);
 				setError(null);
 				wtp.api.createWorktree(repo.name, n).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1087,7 +1221,7 @@ const HELPERS = `
 				setBusy(n);
 				setError(null);
 				wtp.api.switchMain(repo.name, n, true).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1174,7 +1308,7 @@ const HELPERS = `
 				setBusy(true);
 				setError(null);
 				wtp.api.initRepo(workspace.path).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1233,7 +1367,7 @@ const HELPERS = `
 				setBusy(true);
 				setError(null);
 				wtp.api.switchMain(repo.name, selected).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1245,7 +1379,7 @@ const HELPERS = `
 				setBusy(true);
 				setError(null);
 				wtp.api.switchMain(repo.name, name, true).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1320,7 +1454,7 @@ const HELPERS = `
 				setBusy(true);
 				setError(null);
 				wtp.api.setConfig(root).then(() => {
-					wtp.reload();
+					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
 					setError(String((err && err.message) || err));
@@ -1529,11 +1663,15 @@ const HELPERS = `
 				api.setConfig(root).then((c) => {
 					var next = c && typeof c.worktreeRoot === "string" ? c.worktreeRoot : "";
 					var oldRoot = state.initialRoot;
+					reloadRef.current.settings.root = next;
 					setState((s) => ({ ...s, saving: false, mode: __wtpModeOfRoot(next), path: next, initialRoot: next }));
 					// 路径变更 → 拉取迁移计划
 					if (oldRoot !== next) {
 						api.migrate({ worktreeRoot: next, oldWorktreeRoot: oldRoot }).then((plan) => {
 							if (plan && !plan.same && plan.items.length > 0) setMigrate(plan);
+							// 项目内 → sibling 不改变 worktreeRoot 时也可能改变现有 worktree 路径；
+							// 在设置完成并确认已切换根目录时以最新拓扑覆盖前一次查询。
+							else if (reloadRef.current.settings.root === next) reloadRef.current.trigger?.(true);
 						}).catch(() => {});
 					}
 				}).catch((e) => {
@@ -1567,6 +1705,7 @@ const HELPERS = `
 				if (!plan || plan.executed) return;
 				setMigrate((m) => m ? ({ ...m, busy: true }) : null);
 				api.migrate({ worktreeRoot: plan.newRoot, oldWorktreeRoot: plan.oldRoot, execute: true }).then((r) => {
+					if (r && r.executed && reloadRef.current.settings.root === r.newRoot) reloadRef.current.trigger?.(true);
 					setMigrate(r && r.executed ? r : ({ ...plan, executed: true, items: (r && r.items) || plan.items, error: "迁移返回异常" }));
 				}).catch((e) => {
 					setMigrate((m) => m ? ({ ...m, error: String((e && e.message) || e), busy: false }) : null);
@@ -1714,7 +1853,28 @@ src = src.replace(HOOK_ANCHOR, HOOK_ANCHOR + `
 				wtp.tree
 			]);
 			// 官方添加/删除工作区后刷新 worktree 拓扑（新注册的 git 仓库自动出现）。
-			(0, react.useEffect)(() => { wtp.reloadDebounced(); }, [workspaces.length]);
+			// 删除未注册的 worktree 时官方 workspace 数组可能完全不变；不能只看长度。
+			// 官方 workspace 的 path 没变，sessionIds 变化也可能来自目录重新挂靠，取最新拓扑。
+			const wtpWorkspaceSignature = JSON.stringify(workspaces.map((w) => [w.workspaceId, w.path]));
+			const wtpSessionSignature = JSON.stringify(workspaces.map((w) => [w.workspaceId, w.sessionIds]));
+			const wtpSessionCwds = JSON.stringify(list.ids.map((id) => [id, list.byId[id] && list.byId[id].cwd]));
+			const wtpSignaturesRef = (0, react.useRef)(null);
+			if (wtpSignaturesRef.current === null) wtpSignaturesRef.current = { workspace: null, sessions: null };
+			(0, react.useEffect)(() => {
+				const next = { workspace: wtpWorkspaceSignature, sessions: wtpSessionSignature + wtpSessionCwds };
+				if (!workspaceReady) {
+					// 仅暂存新状态，等 readiness 到位后统一提交，不能在未就绪时取空 cwd。
+					wtpSignaturesRef.current = { workspace: null, sessions: null };
+					return;
+				}
+				// 等官方工作区/会话的 hydration 完成后再拉拓扑。不要在首屏时取空 cwd。
+				const previous = wtpSignaturesRef.current;
+				const groupChanged = previous.workspace !== null && (previous.workspace !== next.workspace || previous.sessions !== next.sessions);
+				wtpSignaturesRef.current = next;
+				if (previous.workspace === null) {
+					wtp.reloadDebounced();
+				} else if (groupChanged) wtp.reloadDebounced();
+			}, [workspaceReady, wtpWorkspaceSignature, wtpSessionSignature, wtpSessionCwds]);
 			// 官方只自动展开「当前会话所属分组」，其余一律折叠；而 worktree 只在父分组展开时
 			// 才被收进层级、否则以「仓库/分支」平铺在最外层。于是在新 origin（新端口 / 新浏览器
 			// profile）上侧栏看起来"没有按 worktree 归类"。这里补一条：含 linked worktree 的
@@ -2304,19 +2464,7 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 													wtp.api.registerWorktree(repo.name, wt.name).then((r) => {
 														if (r && r.error) throw new Error(r.error);
 														// 乐观更新：本地把该 worktree 的 workspaceId 置上，不整树重载。
-														wtp.setTree((prev) => ({
-															...prev,
-															repos: (prev.repos || []).map((rr) =>
-																rr.name === repo.name
-																	? {
-																		...rr,
-																		worktrees: (rr.worktrees || []).map((w) =>
-																			w.name === wt.name ? { ...w, workspaceId: r.workspaceId } : w
-																		),
-																	}
-																	: rr
-															),
-														}));
+														wtp.applyWorktreeWorkspaceId(repo.name, wt.name, r.workspaceId);
 														start(r.workspaceId);
 														wtp.reloadDebounced();
 													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
@@ -2326,7 +2474,7 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 														wtp.setActionError(null);
 														wtp.api.removeWorktree(repo.name, wt.name).then((r) => {
 															if (r && r.error) throw new Error(r.error);
-															wtp.reload();
+															wtp.reloadDebounced(true);
 														}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
 													}
 												},
