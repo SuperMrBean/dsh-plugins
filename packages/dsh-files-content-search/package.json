@@ -4,6 +4,15 @@
   "description": "Content search in DeepSeek Harness's native workspace files sidebar: group matches by file, show matched lines with highlighted hits, and open the file at the match.",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SuperMrBean/dsh-plugins.git",
+    "directory": "packages/dsh-files-content-search"
+  },
+  "homepage": "https://github.com/SuperMrBean/dsh-plugins/tree/main/packages/dsh-files-content-search#readme",
+  "bugs": {
+    "url": "https://github.com/SuperMrBean/dsh-plugins/issues"
+  },
   "main": "./host.js",
   "exports": {
     ".": "./host.js",
@@ -46,6 +55,8 @@
     "build": "node scripts/build-client.mjs"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.4",
     "esbuild": "^0.25.12"
   },
   "keywords": [

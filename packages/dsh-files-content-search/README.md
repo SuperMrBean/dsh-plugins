@@ -32,14 +32,14 @@ The in-file search runs on the content currently loaded in the preview, so for a
 Install the bundle into the `web` profile from GitHub:
 
 ```sh
-dsh plugin --profile web add "github:SuperMrBean/dsh-files-content-search"
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-files-content-search"
 ```
 
 To work on the plugin locally instead, point the profile at a checkout:
 
 ```sh
-git clone https://github.com/SuperMrBean/dsh-files-content-search.git /path/to/dsh-files-content-search
-dsh plugin --profile web add /path/to/dsh-files-content-search
+git clone https://github.com/SuperMrBean/dsh-plugins.git /path/to/dsh-plugins
+dsh plugin --profile web add /path/to/dsh-plugins/packages/dsh-files-content-search
 ```
 
 Installing only puts the package in the profile's `node_modules`. DSH loads a

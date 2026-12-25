@@ -18,7 +18,7 @@
 
 ```sh
 # 1. 安装
-dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-tavily-switch"
 
 # 2. 把 "dsh-tavily-switch" 加入 ~/.dsh/profiles/web/package.json 的 dsh.profile.bundles
 #    （或直接在 Plugins 页面点 Enable）
@@ -75,16 +75,16 @@ dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
 ### 方式一：GitHub（推荐，当前可用）
 
 ```sh
-dsh plugin --profile web add "github:SuperMrBean/dsh-tavily-switch"
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-tavily-switch"
 ```
 
-也可以指定分支或 tag：`github:SuperMrBean/dsh-tavily-switch#v0.2.0`。
+本插件位于 monorepo 的 `packages/dsh-tavily-switch`；`#path:/packages/dsh-tavily-switch` 是 pnpm 用来选择 Git 仓库子目录的参数，不是当前机器的本地路径。
 
 ### 方式二：本地路径（开发 / 未发布）
 
 ```sh
-git clone https://github.com/SuperMrBean/dsh-tavily-switch.git /path/to/dsh-tavily-switch
-dsh plugin --profile web add /path/to/dsh-tavily-switch
+git clone https://github.com/SuperMrBean/dsh-plugins.git /path/to/dsh-plugins
+dsh plugin --profile web add /path/to/dsh-plugins/packages/dsh-tavily-switch
 ```
 
 ### 方式三：npm（发布到 npm 之后才可用）

@@ -3,6 +3,15 @@
   "version": "0.2.0",
   "description": "Tavily-backed search switch for DeepSeek Harness: multiple API keys with quota-aware failover, an on/off switch between Tavily and the built-in DeepSeek provider, and a usage dashboard on the Plugins page.",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SuperMrBean/dsh-plugins.git",
+    "directory": "packages/dsh-tavily-switch"
+  },
+  "homepage": "https://github.com/SuperMrBean/dsh-plugins/tree/main/packages/dsh-tavily-switch#readme",
+  "bugs": {
+    "url": "https://github.com/SuperMrBean/dsh-plugins/issues"
+  },
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",

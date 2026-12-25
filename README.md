@@ -1,0 +1,55 @@
+# DSH plugins
+
+SuperMrBean 维护的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件仓库。两个插件以独立 npm 包的形式放在 `packages/` 下，统一进行版本管理、文档维护和构建测试。
+
+| 包 | 作用 | DSH 兼容范围 |
+|---|---|---|
+| [`dsh-files-content-search`](packages/dsh-files-content-search) | 在原生工作区文件侧栏中搜索文件内容，按文件分组并高亮命中行，同时支持文件内查找 | `0.3.x`（当前验证 `0.3.0-rc.4`） |
+| [`dsh-tavily-switch`](packages/dsh-tavily-switch) | 在内置 DeepSeek 搜索与 Tavily 之间切换，支持多 Key 额度故障转移、用量看板和 5 个 Tavily 工具 | `0.1.5` ~ `0.2.x` 与 `0.3.0-rc.4` |
+
+运行环境：Node.js 22 或更高版本。
+
+## 从 GitHub 安装
+
+DSH 的插件管理基于 pnpm，可用 `path:` 参数直接安装本仓库中的子目录。安装 `web` profile 的示例：
+
+```sh
+# 工作区内容搜索
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-files-content-search"
+
+# Tavily 搜索切换
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-tavily-switch"
+```
+
+安装后还需要启用对应 bundle：在 DSH 的 **Plugins** 页面点 **Enable**，或把包名 `dsh-files-content-search` / `dsh-tavily-switch` 加到 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles`。配置和完整用法见各插件自己的 README。
+
+## 本地开发
+
+本地开发使用 pnpm 12（锁文件由 pnpm 12.3.4 生成，`package.json` 已固定版本）。
+
+```sh
+git clone https://github.com/SuperMrBean/dsh-plugins.git
+cd dsh-plugins
+pnpm install
+pnpm build
+pnpm test
+```
+
+把本地 checkout 链接到 DSH profile：
+
+```sh
+dsh plugin --profile web add "link:$PWD/packages/dsh-files-content-search"
+dsh plugin --profile web add "link:$PWD/packages/dsh-tavily-switch"
+```
+
+`pnpm test` 会运行各包已配置的测试脚本；`pnpm test:compat` 运行 `dsh-tavily-switch` 的跨版本兼容测试。
+
+## 目录结构
+
+```text
+packages/
+├── dsh-files-content-search/   # 包名：dsh-files-content-search
+└── dsh-tavily-switch/          # 包名：dsh-tavily-switch
+```
+
+两个包各自保留 `package.json`、源码、构建产物、README 与许可证，可单独构建、测试和安装。它们的完整 Git 提交历史已从原独立仓库合并保留。旧仓库继续保留用于历史溯源，后续开发和发布以本 monorepo 为准。
