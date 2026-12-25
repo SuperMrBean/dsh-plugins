@@ -2305,7 +2305,12 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 										repo !== void 0 && group.expanded && (function () {
 											// 空白「新会话」行与已归档会话不展示（正在对话的除外）。
 											const blankOk = (n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id);
-											const official = group.sessions.filter(blankOk);
+											// 会话从主工作树切入已创建的 worktree 后，当前 cwd 归分支节点，
+											// 但官方工作区账本仍把它挂在主工作区下。以 /tree 的当前归属为准：
+											// 分支已展示的 ID 不能再用官方成员关系兜底到主工作树。
+											const linkedSessionIds = new Set();
+											for (const wt of (repo.worktrees || [])) for (const s of (wt.sessions || [])) linkedSessionIds.add(s.id);
+											const official = group.sessions.filter((n) => !linkedSessionIds.has(n.id) && blankOk(n));
 											const all = [];
 											const seen = new Set();
 											for (const n of official) {
@@ -2313,7 +2318,7 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											}
 											for (const s of (repo.sessions || [])) {
 												const live = list.byId[s.id];
-												if (live !== void 0 && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
+												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
 											}
 											const overflow = all.length > COLLAPSED_SESSION_LIMIT ? {
 												expanded: wtpSessionsExpanded(group.key, all),

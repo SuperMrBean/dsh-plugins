@@ -154,18 +154,21 @@ const byId = {
   s1: sess("s1", "主树上的会话"),
   s2: sess("s2", "feature-01 里的会话", { running: true }),
   s3: sess("s3", "feature-01 里另一个会话"),
+  s4: sess("s4", "已进入分支的会话"),
 }
 const sessionsState = {
   phase: "ready",
   current: "s1",
-  ids: ["s1", "s2", "s3"],
+  ids: ["s1", "s2", "s3", "s4"],
   byId,
   projectionsBySession: {},
 }
 const workspacesState = {
   phase: "ready",
   items: [
-    { workspaceId: "ws-main", title: "myapp", createdAt: now, sessionIds: ["s1"] },
+    // 官方工作区成员关系仍记录在会话最初所在的主工作区；切换 cwd 后
+    // /tree 将 s4 归入分支。主工作树只能显示一次，不能同时兜底再显示。
+    { workspaceId: "ws-main", title: "myapp", createdAt: now, sessionIds: ["s1", "s4"] },
     { workspaceId: "ws-feature", title: "myapp/feature-01", createdAt: now, sessionIds: ["s2", "s3"] },
     // 「临时会话」入口的目标：非 git 的 misc 工作区。
     { workspaceId: "ws-misc", title: "misc", path: "/Users/you/lab/misc", createdAt: now, sessionIds: [] },
@@ -202,7 +205,7 @@ const treeFixture = {
           behind: 0,
           upstream: "tracking",
           workspaceId: "ws-feature",
-          sessions: [{ id: "s2" }, { id: "s3" }],
+          sessions: [{ id: "s2" }, { id: "s3" }, { id: "s4" }],
         },
       ],
       sessions: [],
@@ -340,6 +343,8 @@ const checks = [
   ["main worktree row", html.includes("主工作树") || html.includes("Main worktree")],
   ["main session under main worktree", html.includes("主树上的会话")],
   ["nested session under worktree", html.includes("feature-01 里的会话")],
+  ["session moved to branch shown once", (html.match(/data-row-key="session:s4"/g) || []).length === 1],
+  ["moved session shown under branch, not main", html.indexOf('data-row-key="session:s4"') > html.indexOf('data-wtp-key="myapp/feature-01"')],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],
   ["dialog closed by default", !html.includes("创建分支") && !html.includes("Create branch")],
