@@ -27,6 +27,20 @@ dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#path:/packages/dsh-
 
 安装后还需要启用对应 bundle：在 DSH 的 **Plugins** 页面点 **Enable**，或把包名 `dsh-files-content-search` / `dsh-tavily-switch` / `dsh-worktree-panel` 加到 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles`。配置和完整用法见各插件自己的 README。
 
+## 版本标签
+
+各插件版本使用带包名前缀的独立 tag，避免不同包的同名版本互相冲突：
+
+- `dsh-files-content-search@v0.2.0`
+- `dsh-tavily-switch@v0.2.0`
+- `dsh-worktree-panel@v0.2.0`
+
+安装固定版本时，把 tag 和 `path:` 参数用 `&` 连接：
+
+```sh
+dsh plugin --profile web add "github:SuperMrBean/dsh-plugins#dsh-files-content-search@v0.2.0&path:/packages/dsh-files-content-search"
+```
+
 ## 本地开发
 
 本地开发使用 pnpm 12（锁文件由 pnpm 12.3.4 生成，`package.json` 已固定版本）。
@@ -58,4 +72,4 @@ packages/
 └── dsh-worktree-panel/         # 包名：dsh-worktree-panel
 ```
 
-三个包各自保留 `package.json`、源码、构建产物、README 与许可证，可单独构建、测试和安装。它们的完整 Git 提交历史已从原独立仓库合并保留（包括 `dsh-worktree-panel` 的 upstream 继承历史）。旧仓库继续保留用于历史溯源，后续开发和发布以本 monorepo 为准。
+三个包各自保留 `package.json`、源码、构建产物、README 与许可证，可单独构建、测试和安装。完整 Git 提交历史已从原独立仓库合并保留（包括 `dsh-worktree-panel` 的 upstream 继承历史）；后续开发、发布和版本标签统一在本 monorepo 维护。
