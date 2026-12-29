@@ -31,9 +31,11 @@ const now = Date.now()
 const oldSession = { id: "session-old-generation", title: "旧 feature/test", createdAt: now - 60_000 }
 const newSession = { id: "session-new-generation", title: "新 feature/test", createdAt: now }
 const mainSession = { id: "session-main", title: "主工作树会话", createdAt: now - 120_000 }
-const records = [oldSession, newSession, mainSession].map((session) => ({
-  header: { id: session.id, cwd: session.id === mainSession.id ? repo : worktree, createdAt: session.createdAt },
-  live: false,
+const legacySession = { id: "session-legacy-moved", title: "旧 enter-current 会话", createdAt: now - 120_000 }
+const allSessions = [oldSession, newSession, mainSession, legacySession]
+const records = allSessions.map((session) => ({
+  header: { id: session.id, cwd: session.id === mainSession.id || session.id === legacySession.id ? repo : worktree, createdAt: session.createdAt },
+  live: session.id === legacySession.id,
   persisted: true,
 }))
 const attached = []
@@ -55,7 +57,7 @@ const worktreeWs = {
 const ctx = {
   sessionQuery: {
     listSessions: async () => records,
-    readTitleSnapshots: async (ids) => ids.map((id) => ({ status: "fulfilled", sessionId: id, value: { title: { title: [oldSession, newSession, mainSession].find((s) => s.id === id)?.title ?? id } } })),
+    readTitleSnapshots: async (ids) => ids.map((id) => ({ status: "fulfilled", sessionId: id, value: { title: { title: allSessions.find((s) => s.id === id)?.title ?? id } } })),
   },
   sessions: { list: () => [] },
   workspaceRegistry: {
@@ -73,16 +75,20 @@ const ctx = {
 }
 ctx.get = (name) => {
   if (name === "workspaceRegistry") return ctx.workspaceRegistry
+  if (name === "agents") return { get: (id) => String(id) === legacySession.id ? { id: String(id), session: { id: String(id) }, status: "idle" } : undefined }
+  if (name === "workingDirectory") return { get: (session) => String(session.id) === legacySession.id ? worktree : undefined }
   return undefined
 }
 
 try {
-  // Display: the workspace was recreated after the old session and only owns
-  // the new fork. The old same-cwd session must not be grouped under it.
+  // Display: a restored workspace still shows its new member and legacy
+  // enter-current sessions whose effective cwd is this worktree (their header
+  // cwd remains the main repo). Old-generation sessions are handled below.
   const tree = await buildTree(ctx)
   const wt = tree.repos[0].worktrees.find((item) => item.branch === branch)
   assert.ok(wt)
-  assert.deepEqual(wt.sessions.map((s) => s.id), [newSession.id], "only current workspace members show under a registered worktree")
+  assert.ok(wt.sessions.some((s) => s.id === newSession.id), "current workspace member is visible")
+  assert.ok(wt.sessions.some((s) => s.id === legacySession.id), "legacy enter-current session must not be hidden by membership filtering")
 
   // Backfill: a late workspace registration must not adopt old-generation
   // sessions just because they share the directory header.
@@ -94,6 +100,7 @@ try {
   await archiveStaleWorktreeSessions(ctx, records)
   assert.ok(archived.includes(oldSession.id), "startup reconciliation archives the old-generation session")
   assert.equal(archived.includes(newSession.id), false, "current-generation member is not archived")
+  assert.equal(archived.includes(legacySession.id), false, "legacy enter-current session is not treated as stale")
 
   // Removal: both sessions in this worktree are idle, so removing archives
   // them. Recreating the same branch/path later starts with a clean generation.
@@ -102,8 +109,9 @@ try {
   assert.equal(existsSync(worktree), false)
   assert.ok(archived.includes(oldSession.id), "old generation is archived on worktree removal")
   assert.ok(archived.includes(newSession.id), "current generation is archived on worktree removal")
+  assert.ok(archived.includes(legacySession.id), "legacy session living in the removed worktree is archived")
   assert.deepEqual(deleted, ["ws-feature-test"])
-  console.log("host worktree generation test OK: display, backfill and deletion ignore/archive old-generation sessions")
+  console.log("host worktree generation test OK: legacy cwd sessions stay visible; stale and removed generations archive")
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

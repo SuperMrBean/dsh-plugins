@@ -982,15 +982,10 @@ async function buildTree(ctx) {
       wtKeys.add(key)
       let workspaceId = null
       let createdAt = null
-      let workspaceSessionIds = null
       try {
         // 只解析已有注册，不自动注册子目录（注册由用户显式操作触发）。
         const ws = await resolveWorkspaceByPath(ctx, key)
         workspaceId = ws?.id ?? null
-        // A registered worktree has one current workspace generation. Sessions
-        // left at the same cwd from a previously deleted worktree must not be
-        // resurrected into this generation's list.
-        workspaceSessionIds = Array.isArray(ws?.sessionIds) ? new Set(ws.sessionIds.map(String)) : null
         // 悬停卡片上的创建时间：已注册就沿用工作区的 createdAt（与工作区行一致），
         // 未注册则退回目录自身的创建时间，保证每个 worktree 都有时间可显示。
         createdAt = ws?.createdAt ?? createdAtOf(path)
@@ -998,8 +993,9 @@ async function buildTree(ctx) {
         createdAt = createdAtOf(path)
       }
       // 会话归属按当前 cwd（精确 + 前缀）判定：优先用 workingDirectory，冷会话
-      // 用持久化投影；未注册工作区才用 cwd 兜底。已注册工作区以当前成员为准。
-      const cwdSessions = sessionsUnder(sessions.byCwd, key)
+      // 用持久化投影。旧 enter-current 会话的官方工作区是主工作树，但当前目录
+      // 已在分支 worktree，因此不能只按 workspace.sessionIds 过滤（会把它藏掉）。
+      // 同名 worktree 重建产生的旧代会话在删除/启动时归档，由 archived 状态隐藏。
       return {
         name: wt.branch ?? basename(path),
         path,
@@ -1008,9 +1004,7 @@ async function buildTree(ctx) {
         ahead: state.ahead,
         behind: state.behind,
         upstream: state.upstream,
-        sessions: workspaceSessionIds !== null
-          ? cwdSessions.filter((session) => workspaceSessionIds.has(String(session.id)))
-          : cwdSessions,
+        sessions: sessionsUnder(sessions.byCwd, key),
         workspaceId,
         createdAt,
       }
