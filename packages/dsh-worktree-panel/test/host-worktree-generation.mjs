@@ -26,7 +26,7 @@ await writeFile(join(dshHome, "worktree-panel.json"), JSON.stringify({
   version: 1, root: "", worktreeRoot: "", worktreeTaskMode: "fork", repos: [{ name: "demo-app", path: repo }],
 }))
 
-const { buildTree, attachSessionsFor, archiveStaleWorktreeSessions, handleRemoveWorktree } = await import(`../lib/index.js?generation=${Date.now()}`)
+const { buildTree, attachSessionsFor, archiveStaleWorktreeSessions, handleRemoveWorktree, handleRemovePreview } = await import(`../lib/index.js?generation=${Date.now()}`)
 const now = Date.now()
 const oldSession = { id: "session-old-generation", title: "旧 feature/test", createdAt: now - 60_000 }
 const newSession = { id: "session-new-generation", title: "新 feature/test", createdAt: now }
@@ -79,6 +79,19 @@ ctx.get = (name) => {
   if (name === "workingDirectory") return { get: (session) => String(session.id) === legacySession.id ? worktree : undefined }
   return undefined
 }
+let backgroundActive = false
+const stopped = []
+ctx.waterfall = async (name, input, fallback) => {
+  assert.equal(name, "workspace/session-activity")
+  if (backgroundActive && String(input.sessionId) === newSession.id) return [{ kind: "job", id: "job-1", label: "build" }]
+  return await fallback()
+}
+ctx.parallel = async (name, input) => {
+  if (name === "workspace/session-stop") {
+    stopped.push(String(input.sessionId))
+    if (String(input.sessionId) === newSession.id) backgroundActive = false
+  }
+}
 
 try {
   // Display: a restored workspace still shows its new member and legacy
@@ -106,22 +119,33 @@ try {
   // sessions. Only a successful worktree removal triggers the archive step.
   await writeFile(join(worktree, "dirty.txt"), "uncommitted\n")
   const archivedBeforeFailure = archived.length
-  const [failedCode, failed] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch })
+  backgroundActive = true
+  const [previewCode, preview] = await handleRemovePreview(ctx, { repo: "demo-app", branch })
+  assert.equal(previewCode, 200, preview.error)
+  assert.deepEqual(preview.activeSessions.map((s) => s.id), [newSession.id])
+  assert.deepEqual(preview.activeSessions[0].activity, [{ kind: "job", id: "job-1", label: "build" }])
+  const [activeCode, activeBlocked] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch })
+  assert.equal(activeCode, 409, "official activity check blocks deletion without confirmation")
+  assert.deepEqual(activeBlocked.activeSessions.map((s) => s.id), [newSession.id])
+  assert.equal(stopped.length, 0)
+  const [failedCode, failed] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch, stopActivity: true })
   assert.equal(failedCode, 400, failed.error)
+  assert.equal(stopped.length, 0, "dirty worktree is rejected before stopping activity: " + JSON.stringify(failed))
   assert.equal(existsSync(worktree), true)
   assert.equal(archived.length, archivedBeforeFailure, "failed git removal must not archive sessions")
   await rm(join(worktree, "dirty.txt"), { force: true })
 
-  // Removal: all remaining sessions in this worktree are idle, so successful
-  // git removal archives them; recreating the path starts with a new generation.
-  const [code, payload] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch })
+  // Removal after explicit stop confirmation: stop active work, let git remove
+  // succeed, then archive the worktree sessions.
+  const [code, payload] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch, stopActivity: true })
   assert.equal(code, 200, payload.error)
+  assert.deepEqual(stopped, [newSession.id])
   assert.equal(existsSync(worktree), false)
   assert.ok(archived.includes(oldSession.id), "old generation is archived on worktree removal")
   assert.ok(archived.includes(newSession.id), "current generation is archived on worktree removal")
   assert.ok(archived.includes(legacySession.id), "legacy session living in the removed worktree is archived")
   assert.deepEqual(deleted, ["ws-feature-test"])
-  console.log("host worktree generation test OK: legacy cwd stays visible; failed removal keeps archive; success archives")
+  console.log("host worktree generation test OK: activity guard, stop confirmation, failed removal keeps archive, success archives")
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

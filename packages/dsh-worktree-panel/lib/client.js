@@ -264,7 +264,8 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				addRepo: (path) => post("/repos", { path }),
 				initRepo: (path) => post("/repos/init", { path }),
 				createWorktree: (repo, branch) => post("/worktrees", { repo, branch }),
-				removeWorktree: (repo, branch) => post("/worktrees/remove", { repo, branch }),
+				removePreview: (repo, branch) => post("/worktrees/remove-preview", { repo, branch }),
+				removeWorktree: (repo, branch, stopActivity) => post("/worktrees/remove", { repo, branch, stopActivity: stopActivity === true }),
 				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
 				switchMain: (repo, branch, create) => post("/worktrees/switch", { repo, branch, create: create === true }),
 				retryHandoff: (sessionId) => post("/handoffs/retry", { sessionId }),
@@ -2576,13 +2577,32 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
 												},
 												onDelete: () => {
-													if (window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
-														wtp.setActionError(null);
-														wtp.api.removeWorktree(repo.name, wt.name).then((r) => {
-															if (r && r.error) throw new Error(r.error);
+													wtp.setActionError(null);
+													wtp.api.removePreview(repo.name, wt.name).then((preview) => {
+														const active = Array.isArray(preview && preview.activeSessions) ? preview.activeSessions : [];
+														let stopActivity = false;
+														if (active.length > 0) {
+															const summarize = (activity) => (activity || []).map((entry) => {
+																const items = Array.isArray(entry.items) ? entry.items : [];
+																const names = items.map((item) => item.label || item.id).join("、");
+																const n = items.length;
+																if (entry.kind === "turn") return t("wtp.activityTurn");
+																if (entry.kind === "job") return t("wtp.activityJob", { n, names });
+																if (entry.kind === "subagent") return t("wtp.activitySubagent", { n, names });
+																if (entry.kind === "schedule") return t("wtp.activitySchedule", { n, names });
+																return t("wtp.activityOther", { kind: entry.kind, n, names });
+															}).join("；");
+															const details = active.map((session) => session.title + "：" + summarize(session.activity)).join("\n");
+															if (!window.confirm(t("wtp.removeActiveConfirm", { n: active.length, details }))) return null;
+															stopActivity = true;
+														} else if (!window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
+															return null;
+														}
+														return wtp.api.removeWorktree(repo.name, wt.name, stopActivity).then((r) => {
+															if (r != null && r.warning) wtp.setActionError(r.warning);
 															wtp.reloadDebounced(true);
-														}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
-													}
+														});
+													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
 												},
 												t
 											}, "wt-" + wtKey);
@@ -2665,6 +2685,12 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.newSession": "+ 新会话",
 			"wtp.removeWorktree": "删除该 worktree",
 			"wtp.removeConfirm": "确定删除 worktree「{name}」？未提交的改动会丢失。",
+			"wtp.removeActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作并归档会话，然后删除 worktree 吗？",
+			"wtp.activityTurn": "进行中的回合",
+			"wtp.activityJob": "后台任务 {n} 个：{names}",
+			"wtp.activitySubagent": "运行中的子智能体 {n} 个：{names}",
+			"wtp.activitySchedule": "定时任务 {n} 个：{names}",
+			"wtp.activityOther": "{kind} 活动 {n} 个：{names}",
 			"wtp.pickerOpen": "＋ 分支 → 创建 worktree",
 			"wtp.pickerClose": "－ 收起分支列表",
 			"wtp.noPendingBranches": "所有分支都已有 worktree",
@@ -2772,6 +2798,12 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.newSession": "+ New session",
 			"wtp.removeWorktree": "Remove worktree",
 			"wtp.removeConfirm": "Remove worktree \"{name}\"? Uncommitted changes will be lost.",
+			"wtp.removeActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, archive the sessions, and remove the worktree?",
+			"wtp.activityTurn": "an active turn",
+			"wtp.activityJob": "{n} background job(s): {names}",
+			"wtp.activitySubagent": "{n} running subagent(s): {names}",
+			"wtp.activitySchedule": "{n} schedule(s): {names}",
+			"wtp.activityOther": "{n} {kind} activity item(s): {names}",
 			"wtp.pickerOpen": "+ Branch -> Create worktree",
 			"wtp.pickerClose": "- Collapse branch list",
 			"wtp.noPendingBranches": "Every branch already has a worktree",
