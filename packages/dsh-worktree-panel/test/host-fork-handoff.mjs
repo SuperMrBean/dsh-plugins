@@ -34,6 +34,7 @@ const createdFromData = []
 const createdFresh = []
 const followups = []
 const disposedChildren = []
+const archivedParents = []
 const wdCalls = []
 const workingDirs = new Map([["s-current", repo]])
 let observationDisposals = 0
@@ -52,6 +53,7 @@ const workspaces = [{
 }]
 const workspaceRegistry = {
   list: () => workspaces,
+  archiveSession: async (sessionId) => { archivedParents.push(String(sessionId)) },
   resolveByPath: async (path) => {
     const key = await realpath(path).catch(() => String(path))
     for (const workspace of workspaces) {
@@ -215,6 +217,8 @@ try {
   await settleUntil(() => observationDisposals >= 1 && handoffRecords().some((record) => record.status === "started" || record.status === "failed"))
   records = handoffRecords()
   assert.equal(records[0].status, "started", records[0].error)
+  assert.equal(records[0].parentArchived, true)
+  assert.ok(archivedParents.includes("s-current"), "successful handoff archives the original planning session")
   assert.equal(forkCalls.length, 1)
   assert.equal(forkCalls[0].childId, childId)
   assert.equal(forkCalls[0].options.at, 3, "only completed turns are inherited")

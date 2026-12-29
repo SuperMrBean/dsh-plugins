@@ -41,6 +41,7 @@ let attached = 0
 let cwdCorrected = 0
 const workingDirs = new Map([[parentId, "/old/parent-worktree"]])
 const followups = []
+const archivedParents = []
 const childAgent = {
   id: childId,
   session: { id: childId },
@@ -82,7 +83,11 @@ const ctx = {
         [Symbol.dispose]: () => {},
       }),
     }
-    if (name === "workspaceRegistry") return { get: (id) => id === "ws-worktree" ? workspace : undefined, list: () => [workspace] }
+    if (name === "workspaceRegistry") return {
+      get: (id) => id === "ws-worktree" ? workspace : undefined,
+      list: () => [workspace],
+      archiveSession: async (id) => { archivedParents.push(String(id)) },
+    }
     if (name === "workingDirectory") return {
       get: (session) => workingDirs.get(String(session.id)),
       set: async (agent, path) => {
@@ -117,6 +122,7 @@ try {
   assert.equal(attached, 1, "recovered child must attach to its worktree workspace")
   assert.equal(cwdCorrected, 1, "recovered child must get a final cwd event for its worktree")
   assert.equal(workingDirs.get(childId), worktree)
+  assert.deepEqual(archivedParents, [parentId], "successful recovery archives the planning parent")
   assert.equal(followups.length, 1)
   assert.match(followups[0].content[0].text, /继续实施被重启打断的任务/)
   const persisted = JSON.parse(await readFile(mod.HANDOFFS_PATH, "utf8"))
@@ -127,6 +133,11 @@ try {
   const fresh = await import(`../lib/index.js?recovery-second=${Date.now()}`)
   await fresh.loadHandoffs()
   assert.equal(fresh.handoffRecords()[0].status, "started")
+  const stored = (await fresh.loadHandoffs()).get(childId)
+  stored.parentArchived = false
+  await fresh.reconcileHandoffParents(ctx)
+  assert.equal(archivedParents.length, 2, "startup reconciliation hides older completed handoff parents")
+  assert.equal(fresh.handoffRecords()[0].parentArchived, true)
   await fresh.recoverPendingHandoffs(ctx)
   assert.equal(forkCalls, 1, "completed records are not replayed after another reload")
   console.log("host handoff recovery test OK: durable journal resumes once after module reload")

@@ -1786,6 +1786,8 @@ function normalizeHandoffRecord(raw) {
     task: String(raw.task ?? ""),
     contextMode: ["full", "summary", "blank"].includes(raw.contextMode) ? raw.contextMode : "full",
     ...(typeof raw.digest === "string" ? { digest: raw.digest } : {}),
+    ...(raw.parentArchived === true ? { parentArchived: true } : {}),
+    ...(typeof raw.parentArchiveError === "string" ? { parentArchiveError: raw.parentArchiveError } : {}),
     status,
     ...(typeof raw.error === "string" && raw.error !== "" ? { error: raw.error } : {}),
     createdAt,
@@ -1893,6 +1895,37 @@ function buildHandoffPrompt(record, digest) {
     "",
     "请确认当前工作目录是上述 worktree，然后直接继续实施；不要回到主工作树修改文件，也不要重复已经完成的讨论。",
   ].join("\n")
+}
+
+/** Successful handoffs no longer need the planning conversation in the sidebar. */
+async function archiveHandoffParent(ctx, record) {
+  const registry = ctx.get("workspaceRegistry") ?? ctx.workspaceRegistry
+  if (typeof registry?.archiveSession !== "function") {
+    throw new Error("workspaceRegistry 不支持归档会话")
+  }
+  await registry.archiveSession(SessionId(String(record.parentSessionId)))
+  record.parentArchived = true
+  delete record.parentArchiveError
+}
+
+/** Best effort after completion and once on startup for older completed records. */
+async function reconcileHandoffParents(ctx) {
+  await loadHandoffs()
+  let changed = false
+  for (const record of handoffsBySession.values()) {
+    if (record.status !== "started" || record.parentArchived === true) continue
+    try {
+      await archiveHandoffParent(ctx, record)
+    } catch (error) {
+      record.parentArchived = false
+      record.parentArchiveError = String(error?.message ?? error)
+    }
+    changed = true
+  }
+  if (changed) {
+    await persistHandoffs()
+    invalidateTreeCache()
+  }
 }
 
 async function handoffChildExists(ctx, childId) {
@@ -2085,6 +2118,14 @@ async function completeForkHandoffInner(ctx, recordOrId, sourceAgent = null) {
     record.status = "started"
     record.updatedAt = Date.now()
     handedOff = true
+    try {
+      await archiveHandoffParent(ctx, record)
+    } catch (error) {
+      // The child is already running; keep the handoff successful and record
+      // why the planning session could not be hidden for a later retry.
+      record.parentArchived = false
+      record.parentArchiveError = String(error?.message ?? error)
+    }
     await persistHandoffs()
     invalidateTreeCache()
   } catch (error) {
@@ -3106,6 +3147,7 @@ export function apply(ctx, config) {
       }
       for (const ws of ctx.workspaceRegistry.list()) await attachSessionsFor(ctx, ws, records)
       await recoverPendingHandoffs(ctx)
+      await reconcileHandoffParents(ctx)
     } catch {
       /* best effort：回填失败不阻断启动 */
     }
@@ -3137,6 +3179,7 @@ export {
   HANDOFFS_PATH,
   MANIFEST_PATH,
   recoverPendingHandoffs,
+  reconcileHandoffParents,
   retryHandoff,
   startSessionTask,
 }
