@@ -827,7 +827,7 @@ function sessionsUnderExcluding(byCwd, key, excludeKeys) {
  * @param workspace - 目标工作区实体（可为 undefined，无则直接返回）。
  * @param records - 可选：先取好的会话记录（`{ header }[]`），复用避免每工作区重复 listSessions。
  */
-async function attachSessionsFor(ctx, workspace, records) {
+async function attachSessionsFor(ctx, workspace, records, options = {}) {
   if (!workspace) return
   if (records === undefined) {
     records = []
@@ -843,10 +843,12 @@ async function attachSessionsFor(ctx, workspace, records) {
     }
   }
   const key = await canonical(workspace.path)
+  const minCreatedAt = typeof options.minCreatedAt === "string" ? Date.parse(options.minCreatedAt) : NaN
   for (const rec of records) {
     const header = rec.header
     if (!header || !header.cwd) continue
     if (isSubagentSession(header)) continue
+    if (Number.isFinite(minCreatedAt) && Number.isFinite(header.createdAt) && header.createdAt < minCreatedAt) continue
     let cwd
     try {
       cwd = await canonical(header.cwd)
@@ -858,6 +860,43 @@ async function attachSessionsFor(ctx, workspace, records) {
       await workspace.attachSession(header.id)
     } catch {
       /* 子目录会话或 cwd 不匹配，跳过 */
+    }
+  }
+}
+
+/**
+ * Hide sessions left from an older incarnation of a recreated worktree. If a
+ * session predates the current worktree workspace and was not explicitly
+ * attached as a member, archive it so it cannot resurface in the new row.
+ */
+async function archiveStaleWorktreeSessions(ctx, records) {
+  if (!Array.isArray(records) || records.length === 0) return
+  const registry = ctx.get("workspaceRegistry") ?? ctx.workspaceRegistry
+  if (typeof registry?.archiveSession !== "function") return
+  const workspaces = new Map((registry.list?.() ?? []).map((workspace) => [String(workspace.id), workspace]))
+  const tree = await buildTree(ctx)
+  for (const repo of tree.repos ?? []) {
+    for (const worktree of repo.worktrees ?? []) {
+      if (worktree.workspaceId == null) continue
+      const workspace = workspaces.get(String(worktree.workspaceId))
+      if (!workspace || !Array.isArray(workspace.sessionIds)) continue
+      const members = new Set(workspace.sessionIds.map(String))
+      const createdAt = Date.parse(workspace.createdAt)
+      if (!Number.isFinite(createdAt)) continue
+      const key = await canonical(worktree.path)
+      for (const record of records) {
+        const header = record.header
+        if (!header || typeof header.cwd !== "string" || isSubagentSession(header)) continue
+        const id = String(header.id)
+        if (members.has(id)) continue
+        if (!Number.isFinite(header.createdAt) || header.createdAt >= createdAt) continue
+        if (await canonical(header.cwd) !== key) continue
+        try {
+          await registry.archiveSession(header.id)
+        } catch (error) {
+          console.warn("dsh-worktree-panel: failed to archive stale worktree session:", String(error?.message ?? error))
+        }
+      }
     }
   }
 }
@@ -943,10 +982,15 @@ async function buildTree(ctx) {
       wtKeys.add(key)
       let workspaceId = null
       let createdAt = null
+      let workspaceSessionIds = null
       try {
         // 只解析已有注册，不自动注册子目录（注册由用户显式操作触发）。
         const ws = await resolveWorkspaceByPath(ctx, key)
         workspaceId = ws?.id ?? null
+        // A registered worktree has one current workspace generation. Sessions
+        // left at the same cwd from a previously deleted worktree must not be
+        // resurrected into this generation's list.
+        workspaceSessionIds = Array.isArray(ws?.sessionIds) ? new Set(ws.sessionIds.map(String)) : null
         // 悬停卡片上的创建时间：已注册就沿用工作区的 createdAt（与工作区行一致），
         // 未注册则退回目录自身的创建时间，保证每个 worktree 都有时间可显示。
         createdAt = ws?.createdAt ?? createdAtOf(path)
@@ -954,7 +998,8 @@ async function buildTree(ctx) {
         createdAt = createdAtOf(path)
       }
       // 会话归属按当前 cwd（精确 + 前缀）判定：优先用 workingDirectory，冷会话
-      // 用持久化投影；工作区的 sessionIds 账本可能缺会话，不能作为唯一依据。
+      // 用持久化投影；未注册工作区才用 cwd 兜底。已注册工作区以当前成员为准。
+      const cwdSessions = sessionsUnder(sessions.byCwd, key)
       return {
         name: wt.branch ?? basename(path),
         path,
@@ -963,7 +1008,9 @@ async function buildTree(ctx) {
         ahead: state.ahead,
         behind: state.behind,
         upstream: state.upstream,
-        sessions: sessionsUnder(sessions.byCwd, key),
+        sessions: workspaceSessionIds !== null
+          ? cwdSessions.filter((session) => workspaceSessionIds.has(String(session.id)))
+          : cwdSessions,
         workspaceId,
         createdAt,
       }
@@ -1264,12 +1311,11 @@ async function handleRemoveWorktree(ctx, body) {
   const wt = wts.find((w) => w.branch === branch || basename(w.path) === branch)
   if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
   const target = wt.path
-  if (!body.force) {
-    const sessions = await sessionMap(ctx)
-    const inside = sessionsUnder(sessions.byCwd, await canonical(target)).filter((s) => s.running)
-    if (inside.length > 0) {
-      return [409, { error: `有 ${inside.length} 个会话正在该 worktree 中运行，请先结束会话或改用 force` }]
-    }
+  const sessions = await sessionMap(ctx)
+  const inside = sessionsUnder(sessions.byCwd, await canonical(target))
+  const running = inside.filter((session) => session.running)
+  if (!body.force && running.length > 0) {
+    return [409, { error: `有 ${running.length} 个会话正在该 worktree 中运行，请先结束会话或改用 force` }]
   }
   // 解析目标工作区（在目录删除前解析：resolveByPath 对不存在的目录可能失配）。
   let targetWorkspace = null
@@ -1278,6 +1324,20 @@ async function handleRemoveWorktree(ctx, body) {
     targetWorkspace = await resolveWorkspaceByPath(ctx, target)
   } catch {
     /* not registered */
+  }
+  // A removed worktree's sessions must not resurface when the same branch/path
+  // is created again later. Archive idle sessions from this generation first
+  // (they stay recoverable in DSH's archive). An explicit finish cleanup can
+  // opt out with archiveOldSessions:false.
+  if (body.archiveOldSessions !== false && typeof ctx.workspaceRegistry.archiveSession === "function") {
+    for (const session of inside) {
+      if (session.running) continue
+      try {
+        await ctx.workspaceRegistry.archiveSession(SessionId(String(session.id)))
+      } catch (error) {
+        console.warn("dsh-worktree-panel: failed to archive removed worktree session:", String(error?.message ?? error))
+      }
+    }
   }
   const removed = await git(
     ["worktree", "remove", target, ...(body.force ? ["--force"] : [])],
@@ -1400,7 +1460,12 @@ async function handleFinishWorktree(ctx, body) {
       }
     }
   }
-  const [code, payload] = await handleRemoveWorktree(ctx, { repo: repo.name, branch, force: body.force === true })
+  const [code, payload] = await handleRemoveWorktree(ctx, {
+    repo: repo.name,
+    branch,
+    force: body.force === true,
+    archiveOldSessions: false,
+  })
   if (code < 200 || code >= 300) return [code, payload]
   let branchDeleted = false
   let warning = null
@@ -2637,11 +2702,13 @@ async function handleConvertWorktreeSession(ctx, args, exec) {
       : "该会话已经交接过，请直接使用已有实施会话")
   }
   const tree = await buildTreeCached(ctx)
+  const sessions = await sessionMap(ctx)
   let repo = null
   let wt = null
   for (const candidate of tree.repos ?? []) {
     for (const worktree of candidate.worktrees ?? []) {
-      if ((worktree.sessions ?? []).some((session) => String(session.id) === rawSessionId)) {
+      const cwdSessions = sessionsUnder(sessions.byCwd, await canonical(worktree.path))
+      if (cwdSessions.some((session) => String(session.id) === rawSessionId)) {
         repo = candidate
         wt = worktree
         break
@@ -3157,7 +3224,8 @@ export function apply(ctx, config) {
       } catch {
         records = undefined
       }
-      for (const ws of ctx.workspaceRegistry.list()) await attachSessionsFor(ctx, ws, records)
+      for (const ws of ctx.workspaceRegistry.list()) await attachSessionsFor(ctx, ws, records, { minCreatedAt: ws.createdAt })
+      await archiveStaleWorktreeSessions(ctx, records)
       await recoverPendingHandoffs(ctx)
       await reconcileHandoffParents(ctx)
     } catch {
@@ -3172,6 +3240,8 @@ export {
   BRANCH_NAME_RE,
   GUIDANCE,
   agentTreePayload,
+  archiveStaleWorktreeSessions,
+  attachSessionsFor,
   buildTree,
   findAgentTargetInTree,
   handleGetConfig,
@@ -3184,6 +3254,7 @@ export {
   handleConvertWorktreeSession,
   handleFinishPreview,
   handleFinishWorktree,
+  handleRemoveWorktree,
   handoffRecords,
   dismissHandoff,
   inject,
