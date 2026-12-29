@@ -156,11 +156,12 @@ const byId = {
   s3: sess("s3", "feature-01 里另一个会话"),
   s4: sess("s4", "已进入分支的会话"),
   s5: sess("s5", "已归档的原会话"),
+  s6: sess("s6", "旧 worktree 已归档会话"),
 }
 const sessionsState = {
   phase: "ready",
   current: "s1",
-  ids: ["s1", "s2", "s3", "s4", "s5"],
+  ids: ["s1", "s2", "s3", "s4", "s5", "s6"],
   byId,
   projectionsBySession: {},
 }
@@ -174,7 +175,7 @@ const workspacesState = {
     // 「临时会话」入口的目标：非 git 的 misc 工作区。
     { workspaceId: "ws-misc", title: "misc", path: "/Users/you/lab/misc", createdAt: now, sessionIds: [] },
   ],
-  archivedSessionIds: ["s5"],
+  archivedSessionIds: ["s5", "s6"],
 }
 const viewState = {
   groupBy: "workspace",
@@ -206,7 +207,7 @@ const treeFixture = {
           behind: 0,
           upstream: "tracking",
           workspaceId: "ws-feature",
-          sessions: [{ id: "s2" }, { id: "s3" }, { id: "s4" }],
+          sessions: [{ id: "s2" }, { id: "s3" }, { id: "s4" }, { id: "s6" }],
         },
       ],
       sessions: [{ id: "s5" }],
@@ -267,6 +268,7 @@ const t = (key, params) => {
     "wtp.handoffDone": "已交接完成",
     "wtp.handoffFromParent": "原讨论会话 · 已转入 worktree",
     "wtp.handoffOpenChild": "打开实施会话",
+    "toast.archivedNotOpenable": "已归档对话暂时无法查看，请取消归档后查看",
   }
   if (params) return (zh[key] ?? key) + ":" + JSON.stringify(params)
   return zh[key] ?? key
@@ -360,6 +362,9 @@ const checks = [
   ["handoff child keeps original title", html.includes("已进入分支的会话") && !html.includes("已进入分支的会话 · 实施")],
   ["archived main session hidden by default", !html.includes("已归档的原会话")],
   ["show archived reveals main worktree session", htmlShowArchived.includes("已归档的原会话")],
+  ["show archived reveals old worktree session", htmlShowArchived.includes("旧 worktree 已归档会话")],
+  ["archived worktree session hidden by default", !html.includes("旧 worktree 已归档会话")],
+  ["archived worktree session is marked/dimmed", htmlShowArchived.includes('aria-description="已归档对话暂时无法查看，请取消归档后查看"')],
   ["handoff status card is rendered", html.includes("dsh-wtp-handoff-card") && html.includes("已交接完成") && html.includes("打开实施会话")],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],

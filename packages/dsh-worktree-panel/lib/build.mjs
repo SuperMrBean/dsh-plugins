@@ -2579,7 +2579,9 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											}
 											for (const s of (repo.sessions || [])) {
 												const live = list.byId[s.id];
-												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
+												if (live === void 0 || linkedSessionIds.has(live.id) || !blankOk(live) || seen.has(live.id)) continue;
+												seen.add(live.id);
+												all.push(sessionNode(live, list, statuses, wtpPinnedIds, wtpArchivedIds));
 											}
 											const overflow = all.length > COLLAPSED_SESSION_LIMIT ? {
 												expanded: wtpSessionsExpanded(group.key, all),
@@ -2689,7 +2691,9 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											// 空白「新会话」行与已归档会话都不展示（正在对话的除外）。
 											const wtNodes = (wt.sessions || [])
 												.map((s) => list.byId[s.id])
-												.filter((n) => n !== void 0 && !(n.blank === true && n.id !== current) && wtpArchiveAllowed(n.id))
+												.filter((n) => n !== void 0)
+												.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds))
+												.filter((n) => !(n.blank === true && n.id !== current) && wtpArchiveAllowed(n.id))
 													return (0, react_jsx_runtime.jsx)(__wtpWorktreeRow, {
 												name: wt.name,
 												path: wt.path,
