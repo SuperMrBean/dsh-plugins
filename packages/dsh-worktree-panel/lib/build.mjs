@@ -2001,15 +2001,14 @@ const HELPERS = `
 		function __wtpHandoffLabel(node, tree, t) {
 			if (!node) return node;
 			var handoffs = tree && Array.isArray(tree.handoffs) ? tree.handoffs : [];
-			var kind = null;
+			var handedOff = false;
 			for (var i = handoffs.length - 1; i >= 0; i--) {
 				var handoff = handoffs[i];
 				if (!handoff || handoff.error || (handoff.status !== "ready" && handoff.status !== "started")) continue;
-				if (handoff.parentSessionId === node.id) { kind = "parent"; break; }
-				if (handoff.sessionId === node.id) { kind = "child"; break; }
+				if (handoff.parentSessionId === node.id) { handedOff = true; break; }
 			}
-			if (kind === null) return node;
-			var suffix = " · " + t(kind === "parent" ? "wtp.handedOffSuffix" : "wtp.handoffChildSuffix");
+			if (!handedOff) return node;
+			var suffix = " · " + t("wtp.handedOffSuffix");
 			return {
 				...node,
 				...(typeof node.title === "string" ? { title: node.title + suffix } : {}),
@@ -3014,7 +3013,6 @@ const ZH_KEYS = [
   '"wtp.taskModeFork": "Fork 当前讨论到 worktree（推荐）"',
   '"wtp.taskModeForkHint": "本轮结束后继承已完成的对话上下文，在新 worktree 的新会话中自动继续实施；原会话留在主工作树"',
   '"wtp.handedOffSuffix": "已交接"',
-  '"wtp.handoffChildSuffix": "实施"',
   '"wtp.handoffFailed": "worktree 交接失败：{msg}"',
   '"wtp.handoffScheduled": "等待当前回复结束后开始交接…"',
   '"wtp.handoffForking": "正在创建继承讨论历史的实施会话…"',
@@ -3135,7 +3133,6 @@ const EN_KEYS = [
   '"wtp.taskModeFork": "Fork this discussion into the worktree (recommended)"',
   '"wtp.taskModeForkHint": "After this turn, continue in a new worktree session with completed conversation history; the original stays in the main worktree"',
   '"wtp.handedOffSuffix": "handed off"',
-  '"wtp.handoffChildSuffix": "implementation"',
   '"wtp.handoffFailed": "worktree handoff failed: {msg}"',
   '"wtp.handoffScheduled": "Waiting for this reply to finish before handoff…"',
   '"wtp.handoffForking": "Creating the implementation session with the discussion history…"',
