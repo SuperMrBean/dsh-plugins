@@ -155,11 +155,12 @@ const byId = {
   s2: sess("s2", "feature-01 里的会话", { running: true }),
   s3: sess("s3", "feature-01 里另一个会话"),
   s4: sess("s4", "已进入分支的会话"),
+  s5: sess("s5", "已归档的原会话"),
 }
 const sessionsState = {
   phase: "ready",
   current: "s1",
-  ids: ["s1", "s2", "s3", "s4"],
+  ids: ["s1", "s2", "s3", "s4", "s5"],
   byId,
   projectionsBySession: {},
 }
@@ -168,12 +169,12 @@ const workspacesState = {
   items: [
     // 官方工作区成员关系仍记录在会话最初所在的主工作区；切换 cwd 后
     // /tree 将 s4 归入分支。主工作树只能显示一次，不能同时兜底再显示。
-    { workspaceId: "ws-main", title: "myapp", createdAt: now, sessionIds: ["s1", "s4"] },
+    { workspaceId: "ws-main", title: "myapp", createdAt: now, sessionIds: ["s1", "s4", "s5"] },
     { workspaceId: "ws-feature", title: "myapp/feature-01", createdAt: now, sessionIds: ["s2", "s3"] },
     // 「临时会话」入口的目标：非 git 的 misc 工作区。
     { workspaceId: "ws-misc", title: "misc", path: "/Users/you/lab/misc", createdAt: now, sessionIds: [] },
   ],
-  archivedSessionIds: [],
+  archivedSessionIds: ["s5"],
 }
 const viewState = {
   groupBy: "workspace",
@@ -208,7 +209,7 @@ const treeFixture = {
           sessions: [{ id: "s2" }, { id: "s3" }, { id: "s4" }],
         },
       ],
-      sessions: [],
+      sessions: [{ id: "s5" }],
       workspaceId: "ws-main",
     },
   ],
@@ -327,6 +328,12 @@ try {
   process.exit(1)
 }
 writeFileSync("/tmp/wtp-full.html", html)
+const htmlShowArchived = ReactDOMServer.renderToString(
+  React.createElement(WorkspaceBrowser, {
+    ...props,
+    useStore: (selector) => selector({ ...viewState, archivedFilter: "show" }),
+  }),
+)
 
 // 目标缺失：没有 misc 工作区时入口必须是置灰态（aria-disabled），
 // 且绝不能变成「在最近的工作区开会话」。
@@ -351,6 +358,8 @@ const checks = [
   ["moved session shown under branch, not main", html.indexOf('data-row-key="session:s4"') > html.indexOf('data-wtp-key="myapp/feature-01"')],
   ["handed-off planning session keeps original title", html.includes("主树上的会话") && !html.includes("主树上的会话 · 已交接")],
   ["handoff child keeps original title", html.includes("已进入分支的会话") && !html.includes("已进入分支的会话 · 实施")],
+  ["archived main session hidden by default", !html.includes("已归档的原会话")],
+  ["show archived reveals main worktree session", htmlShowArchived.includes("已归档的原会话")],
   ["handoff status card is rendered", html.includes("dsh-wtp-handoff-card") && html.includes("已交接完成") && html.includes("打开实施会话")],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],

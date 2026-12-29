@@ -2095,6 +2095,8 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 			}
 			const wtpArchivedIds = new Set(rowState.archivedSessionIds);
 			const wtpPinnedIds = new Set(rowState.pinnedSessionIds);
+			const wtpArchivedFilter = rowState.archivedFilter ?? "default";
+			const wtpArchiveAllowed = (id) => wtpArchivedFilter === "show" ? true : wtpArchivedFilter === "only" ? wtpArchivedIds.has(id) : !wtpArchivedIds.has(id);
 			// 官方 pin 集合是「新 pin 的插到最前」，所以 index 越大 = 越早 pin。
 			// 最近会话：pin 过的按 pin 时间正序排最前（越早 pin 越前），其余按更新时间倒序；
 			// 这里保留全量，渲染时由 __wtpRecentList 分页（默认 30 条 + 显示更多）。
@@ -2102,7 +2104,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 			// 子 agent 会话（origin === "subagent"）不进侧栏：官方 sessionVisible 也是这么过滤的。
 			const wtpRecentNodes = list.ids
 				.map((id) => list.byId[id])
-				.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && !wtpArchivedIds.has(s.id))
+				.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && wtpArchiveAllowed(s.id))
 				.sort((a, b) => {
 					const pinA = wtpPinOrder.has(a.id);
 					const pinB = wtpPinOrder.has(b.id);
@@ -2116,7 +2118,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 				group,
 				nodes: group.sessionIds
 					.map((id) => list.byId[id])
-					.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && !wtpArchivedIds.has(s.id))
+					.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && wtpArchiveAllowed(s.id))
 					.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
 					.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds))
 			}));
@@ -2411,7 +2413,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 										// 会话 = 官方工作区会话 ∪ /tree 主目录 cwd 匹配会话（保证注册丢失时仍显示）。
 										repo !== void 0 && group.expanded && (function () {
 											// 空白「新会话」行与已归档会话不展示（正在对话的除外）。
-											const blankOk = (n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id);
+											const blankOk = (n) => n !== void 0 && !(n.blank === true && n.id !== current) && wtpArchiveAllowed(n.id);
 											// 会话从主工作树切入已创建的 worktree 后，当前 cwd 归分支节点，
 											// 但官方工作区账本仍把它挂在主工作区下。以 /tree 的当前归属为准：
 											// 分支已展示的 ID 不能再用官方成员关系兜底到主工作树。
@@ -2535,7 +2537,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 											// 空白「新会话」行与已归档会话都不展示（正在对话的除外）。
 											const wtNodes = (wt.sessions || [])
 												.map((s) => list.byId[s.id])
-												.filter((n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id))
+												.filter((n) => n !== void 0 && !(n.blank === true && n.id !== current) && wtpArchiveAllowed(n.id))
 													return (0, react_jsx_runtime.jsx)(__wtpWorktreeRow, {
 												name: wt.name,
 												path: wt.path,
