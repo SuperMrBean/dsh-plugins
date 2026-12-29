@@ -28,7 +28,7 @@ const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple"
 const API_PREFIX = "/api/dsh-worktree"
 const SECTION_ORDER = 210
 
-const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "sessionQuery", "tools", "agents", "workingDirectory"]
+const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "sessionQuery", "tools", "agents", "workingDirectory", "sessionTitle"]
 
 const GUIDANCE = "本机已安装 dsh-worktree-panel 插件（DSH Web GUI 的 worktree 分支管理面板）：为 git 项目增加 worktree 维度——项目组内展示主工作树与各分支 worktree，可创建/删除 worktree、切换主分支。worktree 默认存于 <项目>/.dsh/workspaces/，可在设置中改为全局路径。用户提到「worktree 面板 / 分支管理」时即指本插件。"
 
@@ -1908,6 +1908,15 @@ async function archiveHandoffParent(ctx, record) {
   delete record.parentArchiveError
 }
 
+/** Name the handoff child after its worktree branch and pin that title. */
+function nameHandoffChild(ctx, childAgent, branch) {
+  const service = ctx.get("sessionTitle") ?? ctx.sessionTitle
+  if (typeof service?.rename !== "function") return false
+  const current = typeof service.get === "function" ? service.get(childAgent.session)?.title : undefined
+  if (current !== branch) service.rename(childAgent.session, branch)
+  return true
+}
+
 /** Best effort after completion and once on startup for older completed records. */
 async function reconcileHandoffParents(ctx) {
   await loadHandoffs()
@@ -2101,6 +2110,9 @@ async function completeForkHandoffInner(ctx, recordOrId, sourceAgent = null) {
       throw new Error("workingDirectory 服务不可用，无法把交接会话的工作目录切到 worktree")
     }
     await workingDirectory.set(childAgent, target)
+    if (!nameHandoffChild(ctx, childAgent, record.branch)) {
+      console.warn("dsh-worktree-panel: sessionTitle service unavailable; handoff child keeps its inherited title")
+    }
     await workspaceObj.attachSession(childId)
     record.status = "ready"
     record.updatedAt = Date.now()

@@ -37,6 +37,7 @@ const disposedChildren = []
 const archivedParents = []
 const wdCalls = []
 const workingDirs = new Map([["s-current", repo]])
+const sessionTitles = new Map()
 let observationDisposals = 0
 let nextWorkspace = 1
 let failAttach = false
@@ -119,6 +120,7 @@ const agents = {
     // A fork replays the parent's historical workspace-root/change events:
     // before our correction the child's effective cwd is the old worktree.
     workingDirs.set(String(data.childId), "/stale/parent-worktree")
+    sessionTitles.set(String(data.childId), "讨论会话原标题")
     return {
       agent: {
         id: data.childId,
@@ -133,6 +135,7 @@ const agents = {
     createdFresh.push(options)
     const id = String(options.sessionId)
     workingDirs.set(id, options.meta.cwd)
+    sessionTitles.set(id, "未命名会话")
     return {
       agent: {
         id,
@@ -168,6 +171,10 @@ const ctx = {
         return { id: id ?? "default-preset" }
       },
       mount: async () => {},
+    }
+    if (name === "sessionTitle") return {
+      get: (session) => ({ title: sessionTitles.get(String(session.id)) }),
+      rename: (session, title) => sessionTitles.set(String(session.id), title),
     }
     return undefined
   },
@@ -218,6 +225,7 @@ try {
   records = handoffRecords()
   assert.equal(records[0].status, "started", records[0].error)
   assert.equal(records[0].parentArchived, true)
+  assert.equal(sessionTitles.get(childId), branch, "handoff child must be named after the worktree branch")
   assert.ok(archivedParents.includes("s-current"), "successful handoff archives the original planning session")
   assert.equal(forkCalls.length, 1)
   assert.equal(forkCalls[0].childId, childId)
@@ -292,6 +300,7 @@ try {
   await handleWorktreeTask(ctx, { repo: "demo-app", task: "实现已确认的导出方案", branch: summaryBranch, contextMode: "summary" }, { agent: currentAgent })
   await settleUntil(() => handoffRecords().some((record) => record.branch === summaryBranch && record.status === "started"))
   assert.equal(createdFresh.length, 1, "summary mode starts a fresh session, not a full fork")
+  assert.equal(sessionTitles.get(String(createdFresh[0].sessionId)), summaryBranch)
   assert.equal(createdFresh[0].meta.agentPreset, "source-preset")
   assert.equal(forkCalls.length, 3, "summary mode does not call data.fork")
   const summaryPrompt = JSON.stringify(followups.at(-1).message)
@@ -302,6 +311,7 @@ try {
   await handleWorktreeTask(ctx, { repo: "demo-app", task: "从零实现另一个方案", branch: blankBranch, contextMode: "blank" }, { agent: currentAgent })
   await settleUntil(() => handoffRecords().some((record) => record.branch === blankBranch && record.status === "started"))
   assert.equal(createdFresh.length, 2)
+  assert.equal(sessionTitles.get(String(createdFresh[1].sessionId)), blankBranch)
   const blankPrompt = JSON.stringify(followups.at(-1).message)
   assert.match(blankPrompt, /空白实施会话/)
   assert.doesNotMatch(blankPrompt, /请把导出按钮做成异步任务/)

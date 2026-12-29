@@ -40,6 +40,7 @@ let forkCalls = 0
 let attached = 0
 let cwdCorrected = 0
 const workingDirs = new Map([[parentId, "/old/parent-worktree"]])
+const sessionTitles = new Map()
 const followups = []
 const archivedParents = []
 const childAgent = {
@@ -62,6 +63,7 @@ const ctx = {
         assert.equal(String(data.childId), childId)
         assert.equal(String(data.forkedAt), "2")
         workingDirs.set(childId, "/old/parent-worktree")
+        sessionTitles.set(childId, "讨论会话原标题")
         forkCalls++
         return { agent: childAgent, dispose: async () => {} }
       },
@@ -98,6 +100,10 @@ const ctx = {
     }
     if (name === "agentDefaultModel") return { currentSelection: () => ({ provider: "p", model: "m" }) }
     if (name === "agentPresets") return { resolve: async (id) => ({ id: id ?? "default" }), mount: async () => {} }
+    if (name === "sessionTitle") return {
+      get: (session) => ({ title: sessionTitles.get(String(session.id)) }),
+      rename: (session, title) => sessionTitles.set(String(session.id), title),
+    }
     return undefined
   },
 }
@@ -122,6 +128,7 @@ try {
   assert.equal(attached, 1, "recovered child must attach to its worktree workspace")
   assert.equal(cwdCorrected, 1, "recovered child must get a final cwd event for its worktree")
   assert.equal(workingDirs.get(childId), worktree)
+  assert.equal(sessionTitles.get(childId), "feature/recovered", "handoff child title follows the branch")
   assert.deepEqual(archivedParents, [parentId], "successful recovery archives the planning parent")
   assert.equal(followups.length, 1)
   assert.match(followups[0].content[0].text, /继续实施被重启打断的任务/)
