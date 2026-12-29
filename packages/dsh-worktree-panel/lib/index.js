@@ -2058,6 +2058,16 @@ async function completeForkHandoffInner(ctx, recordOrId, sourceAgent = null) {
     }
     if (!workspaceObj) throw new Error(`找不到目标 worktree 工作区：${target}`)
     record.workspaceId = workspaceObj.id ?? record.workspaceId
+    // Fork copies the parent's completed events, including any earlier
+    // `workspace-root/change`. The child header points at the new worktree,
+    // but replaying those inherited events would leave its effective cwd in
+    // the parent's old worktree. Commit the target as the child's last cwd
+    // event before attaching and queuing its task.
+    const workingDirectory = ctx.get("workingDirectory")
+    if (!workingDirectory || typeof workingDirectory.set !== "function") {
+      throw new Error("workingDirectory 服务不可用，无法把交接会话的工作目录切到 worktree")
+    }
+    await workingDirectory.set(childAgent, target)
     await workspaceObj.attachSession(childId)
     record.status = "ready"
     record.updatedAt = Date.now()

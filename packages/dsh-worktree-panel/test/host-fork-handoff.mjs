@@ -35,6 +35,7 @@ const createdFresh = []
 const followups = []
 const disposedChildren = []
 const wdCalls = []
+const workingDirs = new Map([["s-current", repo]])
 let observationDisposals = 0
 let nextWorkspace = 1
 let failAttach = false
@@ -113,6 +114,9 @@ const agents = {
   get: (id) => String(id) === "s-current" ? currentAgent : undefined,
   createFromData: async (data, options) => {
     createdFromData.push({ data, options })
+    // A fork replays the parent's historical workspace-root/change events:
+    // before our correction the child's effective cwd is the old worktree.
+    workingDirs.set(String(data.childId), "/stale/parent-worktree")
     return {
       agent: {
         id: data.childId,
@@ -126,6 +130,7 @@ const agents = {
   create: async (options) => {
     createdFresh.push(options)
     const id = String(options.sessionId)
+    workingDirs.set(id, options.meta.cwd)
     return {
       agent: {
         id,
@@ -144,7 +149,16 @@ const ctx = {
   get: (name) => {
     if (name === "agents") return agents
     if (name === "sessionQuery") return sessionQuery
-    if (name === "workingDirectory") return { set: async (_agent, path) => { wdCalls.push(path); return path } }
+    if (name === "workingDirectory") return {
+      get: (session) => workingDirs.get(String(session.id)),
+      set: async (agent, path) => {
+        const id = String(agent.id)
+        if (workingDirs.get(id) === path) return path
+        workingDirs.set(id, path)
+        wdCalls.push({ agentId: id, path })
+        return path
+      },
+    }
     if (name === "agentDefaultModel") return { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) }
     if (name === "agentPresets") return {
       resolve: async (id) => {
@@ -205,6 +219,8 @@ try {
   assert.equal(forkCalls[0].childId, childId)
   assert.equal(forkCalls[0].options.at, 3, "only completed turns are inherited")
   assert.equal(await realpath(forkCalls[0].options.meta.cwd), await realpath(target))
+  assert.equal(await realpath(workingDirs.get(childId)), await realpath(target), "fork must override inherited stale cwd events")
+  assert.deepEqual(wdCalls.map((call) => call.agentId), [childId])
   assert.equal(forkCalls[0].options.meta.agentPreset, "source-preset")
   assert.equal(createdFromData.length, 1)
   assert.equal(createdFromData[0].options.mode, "create")
@@ -217,7 +233,7 @@ try {
   assert.match(text, /实现已经确认的方案/)
   assert.match(text, new RegExp(branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
   assert.match(text, /继承的对话已经包含需求与方案/)
-  assert.equal(wdCalls.length, 0)
+  assert.equal(wdCalls.some((call) => call.agentId === "s-current"), false, "fork mode must not move the parent session")
 
   // A second handoff is allowed after the first settles. With no completed
   // turn in the source, it fails without creating or attaching an agent.

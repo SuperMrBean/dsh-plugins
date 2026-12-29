@@ -38,6 +38,8 @@ const events = [
 ]
 let forkCalls = 0
 let attached = 0
+let cwdCorrected = 0
+const workingDirs = new Map([[parentId, "/old/parent-worktree"]])
 const followups = []
 const childAgent = {
   id: childId,
@@ -58,6 +60,7 @@ const ctx = {
       createFromData: async (data, options) => {
         assert.equal(String(data.childId), childId)
         assert.equal(String(data.forkedAt), "2")
+        workingDirs.set(childId, "/old/parent-worktree")
         forkCalls++
         return { agent: childAgent, dispose: async () => {} }
       },
@@ -80,6 +83,14 @@ const ctx = {
       }),
     }
     if (name === "workspaceRegistry") return { get: (id) => id === "ws-worktree" ? workspace : undefined, list: () => [workspace] }
+    if (name === "workingDirectory") return {
+      get: (session) => workingDirs.get(String(session.id)),
+      set: async (agent, path) => {
+        workingDirs.set(String(agent.id), path)
+        cwdCorrected++
+        return path
+      },
+    }
     if (name === "agentDefaultModel") return { currentSelection: () => ({ provider: "p", model: "m" }) }
     if (name === "agentPresets") return { resolve: async (id) => ({ id: id ?? "default" }), mount: async () => {} }
     return undefined
@@ -104,6 +115,8 @@ try {
   assert.equal(record.contextMode, "full")
   assert.equal(forkCalls, 1, "recovery must not fork twice")
   assert.equal(attached, 1, "recovered child must attach to its worktree workspace")
+  assert.equal(cwdCorrected, 1, "recovered child must get a final cwd event for its worktree")
+  assert.equal(workingDirs.get(childId), worktree)
   assert.equal(followups.length, 1)
   assert.match(followups[0].content[0].text, /继续实施被重启打断的任务/)
   const persisted = JSON.parse(await readFile(mod.HANDOFFS_PATH, "utf8"))
