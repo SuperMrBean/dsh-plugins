@@ -102,8 +102,18 @@ try {
   assert.equal(archived.includes(newSession.id), false, "current-generation member is not archived")
   assert.equal(archived.includes(legacySession.id), false, "legacy enter-current session is not treated as stale")
 
-  // Removal: both sessions in this worktree are idle, so removing archives
-  // them. Recreating the same branch/path later starts with a clean generation.
+  // A rejected git removal (dirty worktree, no force) must not archive any
+  // sessions. Only a successful worktree removal triggers the archive step.
+  await writeFile(join(worktree, "dirty.txt"), "uncommitted\n")
+  const archivedBeforeFailure = archived.length
+  const [failedCode, failed] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch })
+  assert.equal(failedCode, 400, failed.error)
+  assert.equal(existsSync(worktree), true)
+  assert.equal(archived.length, archivedBeforeFailure, "failed git removal must not archive sessions")
+  await rm(join(worktree, "dirty.txt"), { force: true })
+
+  // Removal: all remaining sessions in this worktree are idle, so successful
+  // git removal archives them; recreating the path starts with a new generation.
   const [code, payload] = await handleRemoveWorktree(ctx, { repo: "demo-app", branch })
   assert.equal(code, 200, payload.error)
   assert.equal(existsSync(worktree), false)
@@ -111,7 +121,7 @@ try {
   assert.ok(archived.includes(newSession.id), "current generation is archived on worktree removal")
   assert.ok(archived.includes(legacySession.id), "legacy session living in the removed worktree is archived")
   assert.deepEqual(deleted, ["ws-feature-test"])
-  console.log("host worktree generation test OK: legacy cwd sessions stay visible; stale and removed generations archive")
+  console.log("host worktree generation test OK: legacy cwd stays visible; failed removal keeps archive; success archives")
 } finally {
   await rm(temp, { recursive: true, force: true })
 }

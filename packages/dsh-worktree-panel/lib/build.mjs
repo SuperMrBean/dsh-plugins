@@ -406,8 +406,6 @@ const HELPERS = `
 				initRepo: (path) => post("/repos/init", { path }),
 				createWorktree: (repo, branch) => post("/worktrees", { repo, branch }),
 				removeWorktree: (repo, branch) => post("/worktrees/remove", { repo, branch }),
-				finishPreview: (repo, branch) => post("/worktrees/finish-preview", { repo, branch }),
-				finishWorktree: (body) => post("/worktrees/finish", body),
 				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
 				switchMain: (repo, branch, create) => post("/worktrees/switch", { repo, branch, create: create === true }),
 				retryHandoff: (sessionId) => post("/handoffs/retry", { sessionId }),
@@ -1549,7 +1547,7 @@ const HELPERS = `
 		 *  悬停时浮现状态点 / 「＋」新会话 / 「✕」删除。固定行高，悬停不撑高。
 		 *  点击行 = 展开/收起；按钮点击均 stopPropagation。
 		 *  悬停整行还出 hover 卡片（名称 / 路径 / 创建时间），点卡片复制路径 —— 与工作区行同款。 */
-		function __wtpWorktreeRow({ name, pill, dirty, expanded, onToggle, sessions, overflow, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenu, useContextMenuOpener, useSessionAccess, dragFactory, accountKey, onNewSession, onFinish, onDelete, main, onPillClick, path, createdAt, home, rowKey, t }) {
+		function __wtpWorktreeRow({ name, pill, dirty, expanded, onToggle, sessions, overflow, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenu, useContextMenuOpener, useSessionAccess, dragFactory, accountKey, onNewSession, onDelete, main, onPillClick, path, createdAt, home, rowKey, t }) {
 			const ownRow = (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-worktree-row" + (main ? " dsh-wtp-worktree-row-main" : ""), "data-wtp-key": rowKey, onClick: onToggle, children: [
 					(0, react_jsx_runtime.jsx)(__wtpBranchIcon, { expanded }),
 					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-worktree-name" + (main ? " dsh-wtp-worktree-name-main" : ""), children: name }),
@@ -1576,16 +1574,6 @@ const HELPERS = `
 								onNewSession();
 							},
 							children: "+"
-						}),
-						onFinish != null && (0, react_jsx_runtime.jsx)("button", {
-							type: "button",
-							className: "dsh-wtp-icon-btn",
-							title: t("wtp.finishWorktree"),
-							onClick: (e) => {
-								e.stopPropagation();
-								onFinish();
-							},
-							children: "✓"
 						}),
 						onDelete != null && (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
@@ -2747,33 +2735,6 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 														wtp.reloadDebounced();
 													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
 												},
-												onFinish: () => {
-													wtp.setActionError(null);
-													wtp.api.finishPreview(repo.name, wt.name).then((p) => {
-														const running = Array.isArray(p.runningSessions) ? p.runningSessions : [];
-														if (running.length > 0) {
-															throw new Error(t("wtp.finishRunning", { n: running.length, names: running.map((session) => session.title).join("、") }));
-														}
-														let message = t("wtp.finishConfirm", {
-															branch: wt.name,
-															merged: p.merged === true ? t("wtp.finishMerged") : t("wtp.finishUnmerged"),
-															dirty: p.dirty == null ? "?" : p.dirty,
-															ahead: p.ahead == null ? 0 : p.ahead,
-															behind: p.behind == null ? 0 : p.behind
-														});
-														if (p.merged !== true) message += "\\n" + t("wtp.finishNotMergedHint", { main: p.mainBranch || "main" });
-														if (p.dirty > 0) message += "\\n" + t("wtp.finishDirtyHint", { n: p.dirty });
-														if (!window.confirm(message)) return;
-														const force = p.dirty > 0 ? window.confirm(t("wtp.finishForceAsk")) : false;
-														if (p.dirty > 0 && !force) return;
-														const archiveSessions = p.sessionCount > 0 ? window.confirm(t("wtp.finishArchiveAsk", { n: p.sessionCount })) : false;
-														const deleteBranch = p.merged === true ? window.confirm(t("wtp.finishDeleteBranchAsk", { name: wt.name })) : false;
-														return wtp.api.finishWorktree({ repo: repo.name, branch: wt.name, force, archiveSessions, deleteBranch });
-													}).then((result) => {
-														if (result != null && result.warning) wtp.setActionError(result.warning);
-														wtp.reloadDebounced(true);
-													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
-												},
 												onDelete: () => {
 													if (window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
 														wtp.setActionError(null);
@@ -3005,16 +2966,6 @@ const ZH_KEYS = [
   '"wtp.handoffDismiss": "忽略"',
   '"wtp.handoffRemoveWorktree": "删除 worktree"',
   '"wtp.handoffRemoveConfirm": "删除 worktree「{name}」？未提交的改动会丢失。"',
-  '"wtp.finishWorktree": "完成需求并清理"',
-  '"wtp.finishRunning": "仍有 {n} 个会话正在运行：{names}；请先结束它们"',
-  '"wtp.finishConfirm": "完成需求「{branch}」的清理？\\n合并状态：{merged}\\n未提交改动：{dirty}\\n领先/落后：{ahead}/{behind}"',
-  '"wtp.finishMerged": "已合并到主分支"',
-  '"wtp.finishUnmerged": "尚未合并"',
-  '"wtp.finishNotMergedHint": "注意：分支尚未合并到 {main}，完成后将保留该分支。"',
-  '"wtp.finishDirtyHint": "worktree 有 {n} 个未提交改动。"',
-  '"wtp.finishForceAsk": "这些改动会被丢弃。确定强制移除 worktree 吗？"',
-  '"wtp.finishArchiveAsk": "是否同时归档该 worktree 下的 {n} 个会话？"',
-  '"wtp.finishDeleteBranchAsk": "分支已合并，是否同时删除本地分支「{name}」？"',
   '"wtp.taskModeEnter": "当前会话进入（兼容）"',
   '"wtp.taskModeEnterHint": "保留同一会话，只切换当前目录，不新建会话；DSH 的官方工作区归属仍在主工作树"',
   '"wtp.taskModeNewSession": "新建会话"',
@@ -3124,16 +3075,6 @@ const EN_KEYS = [
   '"wtp.handoffDismiss": "Dismiss"',
   '"wtp.handoffRemoveWorktree": "Remove worktree"',
   '"wtp.handoffRemoveConfirm": "Remove worktree \\"{name}\\"? Uncommitted changes will be lost."',
-  '"wtp.finishWorktree": "Finish requirement and clean up"',
-  '"wtp.finishRunning": "{n} session(s) are still running: {names}. Stop them first"',
-  '"wtp.finishConfirm": "Finish requirement \\"{branch}\\" and clean up?\\nMerge status: {merged}\\nUncommitted changes: {dirty}\\nAhead/behind: {ahead}/{behind}"',
-  '"wtp.finishMerged": "merged into the main branch"',
-  '"wtp.finishUnmerged": "not merged"',
-  '"wtp.finishNotMergedHint": "Note: the branch is not merged into {main}; it will be kept after cleanup."',
-  '"wtp.finishDirtyHint": "The worktree has {n} uncommitted changes."',
-  '"wtp.finishForceAsk": "Those changes will be discarded. Force removal?"',
-  '"wtp.finishArchiveAsk": "Also archive the {n} session(s) in this worktree?"',
-  '"wtp.finishDeleteBranchAsk": "The branch is merged. Also delete the local branch \\"{name}\\"?"',
   '"wtp.taskModeEnter": "Enter in this session (legacy)"',
   '"wtp.taskModeEnterHint": "Keep the same session and only switch its working directory; DSH still assigns its official workspace to the main worktree"',
   '"wtp.taskModeNewSession": "Start a new session"',

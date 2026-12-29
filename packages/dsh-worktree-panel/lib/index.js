@@ -32,7 +32,7 @@ const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "s
 
 const GUIDANCE = "本机已安装 dsh-worktree-panel 插件（DSH Web GUI 的 worktree 分支管理面板）：为 git 项目增加 worktree 维度——项目组内展示主工作树与各分支 worktree，可创建/删除 worktree、切换主分支。worktree 默认存于 <项目>/.dsh/workspaces/，可在设置中改为全局路径。用户提到「worktree 面板 / 分支管理」时即指本插件。"
 
-const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\nFork 模式创建前必须在对话中确认分支名：必须显式传 branch，不允许静默自动生成。contextMode 可选：full（默认，完整继承已完成上下文）、summary（只带最近对话摘录，节省上下文）、blank（新空白实施会话）。交接状态卡会展示等待/创建/失败并允许重试；失败不会重复创建分支。旧的 enter-current 会话如果要修正官方工作区归属，用 worktree_convert_session（可选 sessionId，默认当前会话；可带 task/contextMode）：保留原会话作为讨论记录，本轮结束后 fork 新实施会话绑定正确的 worktree 工作区。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；fork 模式缺 branch 时必须先向用户确认，不能静默生成；兼容模式才自动生成。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。完成一次需求建议用面板行上的 ✓ 或 worktree_remove 前先确认已合并状态、归档会话和分支保留选择。"
+const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\nFork 模式创建前必须在对话中确认分支名：必须显式传 branch，不允许静默自动生成。contextMode 可选：full（默认，完整继承已完成上下文）、summary（只带最近对话摘录，节省上下文）、blank（新空白实施会话）。交接状态卡会展示等待/创建/失败并允许重试；失败不会重复创建分支。旧的 enter-current 会话如果要修正官方工作区归属，用 worktree_convert_session（可选 sessionId，默认当前会话；可带 task/contextMode）：保留原会话作为讨论记录，本轮结束后 fork 新实施会话绑定正确的 worktree 工作区。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；fork 模式缺 branch 时必须先向用户确认，不能静默生成；兼容模式才自动生成。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force）。它删除对应分支的 git worktree 并 prune、按需注销其工作区；该目录有会话正在运行且未传 force 会被拒绝。删除成功后会归档该 worktree 中的空闲会话，分支本身保留；有会话运行且未传 force 会被拒绝。"
 
 // ---------------------------------------------------------------------------
 // git helpers
@@ -1319,11 +1319,15 @@ async function handleRemoveWorktree(ctx, body) {
   } catch {
     /* not registered */
   }
-  // A removed worktree's sessions must not resurface when the same branch/path
-  // is created again later. Archive idle sessions from this generation first
-  // (they stay recoverable in DSH's archive). An explicit finish cleanup can
-  // opt out with archiveOldSessions:false.
-  if (body.archiveOldSessions !== false && typeof ctx.workspaceRegistry.archiveSession === "function") {
+  const removed = await git(
+    ["worktree", "remove", target, ...(body.force ? ["--force"] : [])],
+    root,
+  )
+  if (!removed.ok) return [400, { error: `删除失败：${removed.error}` }]
+  await git(["worktree", "prune"], root)
+  // Only archive after git has actually removed the worktree. A failed remove
+  // (for example due to uncommitted changes) must leave session state intact.
+  if (typeof ctx.workspaceRegistry.archiveSession === "function") {
     for (const session of inside) {
       if (session.running) continue
       try {
@@ -1333,12 +1337,6 @@ async function handleRemoveWorktree(ctx, body) {
       }
     }
   }
-  const removed = await git(
-    ["worktree", "remove", target, ...(body.force ? ["--force"] : [])],
-    root,
-  )
-  if (!removed.ok) return [400, { error: `删除失败：${removed.error}` }]
-  await git(["worktree", "prune"], root)
   // 删除了 worktree 就无条件注销其工作区注册：目录已不存在，保留的注册只会让
   // 工作区数量不变，客户端侧边栏（按 workspaces.length 变化触发 /tree 刷新）就不会
   // 刷新，导致删除后侧边栏仍显示旧的 worktree 节点。
@@ -1359,132 +1357,6 @@ async function handleRemoveWorktree(ctx, body) {
   }
   if (handoffJournalChanged) await persistHandoffs()
   return [200, { ok: true }]
-}
-
-/** Preflight for the finish-requirement flow: merge state, dirty state, running sessions. */
-async function handleFinishPreview(ctx, body) {
-  const manifest = await loadManifestSeeded(ctx)
-  const repo = manifest.repos.find((r) => r.name === body.repo)
-  if (!repo) return [404, { error: `未找到项目：${body.repo}` }]
-  const branch = String(body.branch ?? "")
-  if (!BRANCH_NAME_RE.test(branch)) return [400, { error: `非法分支名：${branch}` }]
-  const root = await gitCommonRoot(repo.path)
-  if (root === null) return [400, { error: `项目不是有效的 git 仓库：${repo.path}` }]
-  const wts = await listWorktrees(root)
-  const wt = wts.find((w) => w.branch === branch || basename(w.path) === branch)
-  if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
-  const state = await porcelainState(wt.path)
-  const sessions = await sessionMap(ctx)
-  const inside = sessionsUnder(sessions.byCwd, await canonical(wt.path))
-  const head = await currentBranchRef(root)
-  const merged = head.branch
-    ? (await git(["merge-base", "--is-ancestor", branch, head.branch], root)).ok
-    : false
-  return [200, {
-    branch,
-    dirty: state.dirty,
-    ahead: state.ahead,
-    behind: state.behind,
-    upstream: state.upstream,
-    merged,
-    mainBranch: head.branch ?? null,
-    sessionCount: inside.length,
-    runningSessions: inside.filter((session) => session.running).map((session) => ({ id: session.id, title: session.title })),
-  }]
-}
-
-/**
- * Finish a requirement's worktree in one step: refuse active sessions, honor
- * dirty-worktree force confirmation, optionally archive its sessions, remove
- * the worktree/workspace, and optionally delete a merged local branch.
- */
-async function handleFinishWorktree(ctx, body) {
-  const manifest = await loadManifestSeeded(ctx)
-  const repo = manifest.repos.find((r) => r.name === body.repo)
-  if (!repo) return [404, { error: `未找到项目：${body.repo}` }]
-  const branch = String(body.branch ?? "")
-  if (!BRANCH_NAME_RE.test(branch)) return [400, { error: `非法分支名：${branch}` }]
-  const root = await gitCommonRoot(repo.path)
-  if (root === null) return [400, { error: `项目不是有效的 git 仓库：${repo.path}` }]
-  const wts = await listWorktrees(root)
-  const wt = wts.find((w) => w.branch === branch || basename(w.path) === branch)
-  if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
-  const sessions = await sessionMap(ctx)
-  const inside = sessionsUnder(sessions.byCwd, await canonical(wt.path))
-  const running = inside.filter((session) => session.running)
-  const busy = new Map(running.map((session) => [session.id, { id: session.id, title: session.title, activity: ["turn"] }]))
-  if (typeof ctx.waterfall === "function") {
-    for (const session of inside) {
-      try {
-        const activity = await ctx.waterfall("workspace/session-activity", { sessionId: SessionId(session.id) }, () => Promise.resolve([]))
-        if (activity.length > 0) busy.set(session.id, { id: session.id, title: session.title, activity: activity.map((item) => item.kind) })
-      } catch {
-        /* preview is advisory; finish performs the fail-closed check */
-      }
-    }
-  }
-  if (busy.size > 0) {
-    return [409, {
-      error: `仍有 ${busy.size} 个会话正在该 worktree 中运行或持有后台工作，请先结束它们：${Array.from(busy.values()).map((session) => session.title).join("、")}`,
-      runningSessions: Array.from(busy.values()),
-    }]
-  }
-  const state = await porcelainState(wt.path)
-  if (state.dirty != null && state.dirty > 0 && body.force !== true) {
-    return [409, { error: `worktree 有 ${state.dirty} 个未提交改动；请先提交，或确认强制清理` }]
-  }
-  const head = await currentBranchRef(root)
-  const merged = head.branch
-    ? (await git(["merge-base", "--is-ancestor", branch, head.branch], root)).ok
-    : false
-  if (body.deleteBranch === true && !merged) {
-    return [409, { error: `分支「${branch}」尚未合并到 ${head.branch ?? "主分支"}，不能自动删除；可先只移除 worktree 并保留分支` }]
-  }
-  let archived = 0
-  if (body.archiveSessions === true) {
-    for (const session of inside) {
-      try {
-        await ctx.workspaceRegistry.archiveSession(SessionId(session.id))
-        archived++
-      } catch (error) {
-        return [409, {
-          error: `归档会话失败，未移除 worktree：${String(error?.message ?? error)}`,
-          runningSessions: [{ id: session.id, title: session.title }],
-        }]
-      }
-    }
-  }
-  const [code, payload] = await handleRemoveWorktree(ctx, {
-    repo: repo.name,
-    branch,
-    force: body.force === true,
-    archiveOldSessions: false,
-  })
-  if (code < 200 || code >= 300) return [code, payload]
-  let branchDeleted = false
-  let warning = null
-  if (body.deleteBranch === true && merged) {
-    const removed = await git(["branch", "-d", branch], root)
-    if (removed.ok) branchDeleted = true
-    else warning = `worktree 已移除，但删除分支失败：${removed.error}`
-  }
-  // Drop retry entries for a worktree that intentionally no longer exists.
-  let journalChanged = false
-  for (const rec of Array.from(handoffsBySession.values())) {
-    if (rec.repo === repo.name && rec.branch === branch) {
-      handoffsBySession.delete(rec.sessionId)
-      journalChanged = true
-    }
-  }
-  if (journalChanged) await persistHandoffs()
-  invalidateTreeCache()
-  return [200, {
-    ok: true,
-    archivedSessions: archived,
-    branchDeleted,
-    merged,
-    ...(warning !== null ? { warning } : {}),
-  }]
 }
 
 /**
@@ -3135,16 +3007,6 @@ export function apply(ctx, config) {
     },
     {
       kind: "exact",
-      path: `${API_PREFIX}/worktrees/finish-preview`,
-      handler: routeHandler(async (body) => handleFinishPreview(ctx, body)),
-    },
-    {
-      kind: "exact",
-      path: `${API_PREFIX}/worktrees/finish`,
-      handler: routeHandler(async (body) => handleFinishWorktree(ctx, body), { mutate: true }),
-    },
-    {
-      kind: "exact",
       path: `${API_PREFIX}/worktrees/register`,
       handler: routeHandler(async (body) => handleRegisterWorktree(ctx, body), { mutate: true }),
     },
@@ -3246,8 +3108,6 @@ export {
   handleWorktreeSessionContinue,
   handleWorktreeTask,
   handleConvertWorktreeSession,
-  handleFinishPreview,
-  handleFinishWorktree,
   handleRemoveWorktree,
   handoffRecords,
   dismissHandoff,
