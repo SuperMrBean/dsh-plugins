@@ -1997,24 +1997,6 @@ const HELPERS = `
 			}
 			return null;
 		}
-		/** 原会话/实施子会话在所有侧栏视图里都加可区分的后缀。 */
-		function __wtpHandoffLabel(node, tree, t) {
-			if (!node) return node;
-			var handoffs = tree && Array.isArray(tree.handoffs) ? tree.handoffs : [];
-			var handedOff = false;
-			for (var i = handoffs.length - 1; i >= 0; i--) {
-				var handoff = handoffs[i];
-				if (!handoff || handoff.error || (handoff.status !== "ready" && handoff.status !== "started")) continue;
-				if (handoff.parentSessionId === node.id) { handedOff = true; break; }
-			}
-			if (!handedOff) return node;
-			var suffix = " · " + t("wtp.handedOffSuffix");
-			return {
-				...node,
-				...(typeof node.title === "string" ? { title: node.title + suffix } : {}),
-				...(typeof node.displayTitle === "string" ? { displayTitle: node.displayTitle + suffix } : {})
-			};
-		}
 `
 const SESSION_TREE_SIG = `function SessionTree({list,useSessionStatus,`
 expect(src, SESSION_TREE_SIG, "SessionTree signature")
@@ -2292,7 +2274,7 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 					if (pinA) return wtpPinOrder.get(b.id) - wtpPinOrder.get(a.id);
 					return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
 				})
-				.map((s) => __wtpHandoffLabel(sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds), wtp.tree, t));
+				.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds));
 			// 自定义分组：组内会话按更新时间倒序；归档 / 空白不显示。
 			const wtpGroupSections = (wtp.groups || []).map((group) => ({
 				group,
@@ -2300,7 +2282,7 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 					.map((id) => list.byId[id])
 					.filter((s) => s !== void 0 && s.blank !== true && s.origin !== "subagent" && !wtpArchivedIds.has(s.id))
 					.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-					.map((s) => __wtpHandoffLabel(sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds), wtp.tree, t))
+					.map((s) => sessionNode(s, list, statuses, wtpPinnedIds, wtpArchivedIds))
 			}));
 			const wtpCurrentHandoff = __wtpHandoffForSession(wtp.tree, current);
 			/** 切换侧栏 tab：写 localStorage，并把列表滚回顶部。 */
@@ -2599,17 +2581,15 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											// 分支已展示的 ID 不能再用官方成员关系兜底到主工作树。
 											const linkedSessionIds = new Set();
 											for (const wt of (repo.worktrees || [])) for (const s of (wt.sessions || [])) linkedSessionIds.add(s.id);
-											// 原会话和实施子会话在所有视图里用一致的后缀区分。
-											const labelHandedOff = (n) => __wtpHandoffLabel(n, wtp.tree, t);
 											const official = group.sessions.filter((n) => !linkedSessionIds.has(n.id) && blankOk(n));
 											const all = [];
 											const seen = new Set();
 											for (const n of official) {
-												if (n !== void 0 && !seen.has(n.id)) { seen.add(n.id); all.push(labelHandedOff(n)); }
+												if (n !== void 0 && !seen.has(n.id)) { seen.add(n.id); all.push(n); }
 											}
 											for (const s of (repo.sessions || [])) {
 												const live = list.byId[s.id];
-												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(labelHandedOff(live)); }
+												if (live !== void 0 && !linkedSessionIds.has(live.id) && blankOk(live) && !seen.has(live.id)) { seen.add(live.id); all.push(live); }
 											}
 											const overflow = all.length > COLLAPSED_SESSION_LIMIT ? {
 												expanded: wtpSessionsExpanded(group.key, all),
@@ -2720,7 +2700,6 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 											const wtNodes = (wt.sessions || [])
 												.map((s) => list.byId[s.id])
 												.filter((n) => n !== void 0 && !(n.blank === true && n.id !== current) && !rowState.archivedSessionIds.includes(n.id))
-												.map((n) => __wtpHandoffLabel(n, wtp.tree, t))
 													return (0, react_jsx_runtime.jsx)(__wtpWorktreeRow, {
 												name: wt.name,
 												path: wt.path,
@@ -2862,7 +2841,6 @@ if (src.split(FLAT_CURRENT).length !== 2) throw new Error("FlatList currentId an
 src = src.replace(FLAT_CURRENT, FLAT_CURRENT + "const wtpFlat=__wtpUseTopology();")
 const FLAT_MAP = "rows.map(node=>{const active=drag!==null&&drag.pinned===node.pinned;"
 if (src.split(FLAT_MAP).length !== 2) throw new Error("FlatList rows map anchor changed")
-src = src.replace(FLAT_MAP, "rows.map(rawNode=>{const node=__wtpHandoffLabel(rawNode,wtpFlat.tree,t);const active=drag!==null&&drag.pinned===node.pinned;")
 const FLAT_CHILDREN = "children:[rows.length===0&&"
 if (src.split(FLAT_CHILDREN).length !== 2) throw new Error("FlatList children anchor changed")
 src = src.replace(FLAT_CHILDREN, "children:[(0,react_jsx_runtime.jsx)(__wtpHandoffRuntime,{wtp:wtpFlat,list,current:currentId,workspaceReady,open,t}),rows.length===0&&")
@@ -3012,7 +2990,6 @@ const ZH_KEYS = [
   '"wtp.taskModeTitle": "创建 worktree 后"',
   '"wtp.taskModeFork": "Fork 当前讨论到 worktree（推荐）"',
   '"wtp.taskModeForkHint": "本轮结束后继承已完成的对话上下文，在新 worktree 的新会话中自动继续实施；原会话留在主工作树"',
-  '"wtp.handedOffSuffix": "已交接"',
   '"wtp.handoffFailed": "worktree 交接失败：{msg}"',
   '"wtp.handoffScheduled": "等待当前回复结束后开始交接…"',
   '"wtp.handoffForking": "正在创建继承讨论历史的实施会话…"',
@@ -3132,7 +3109,6 @@ const EN_KEYS = [
   '"wtp.taskModeTitle": "After creating a worktree"',
   '"wtp.taskModeFork": "Fork this discussion into the worktree (recommended)"',
   '"wtp.taskModeForkHint": "After this turn, continue in a new worktree session with completed conversation history; the original stays in the main worktree"',
-  '"wtp.handedOffSuffix": "handed off"',
   '"wtp.handoffFailed": "worktree handoff failed: {msg}"',
   '"wtp.handoffScheduled": "Waiting for this reply to finish before handoff…"',
   '"wtp.handoffForking": "Creating the implementation session with the discussion history…"',
