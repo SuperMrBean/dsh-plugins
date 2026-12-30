@@ -1457,7 +1457,7 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 								e.stopPropagation();
 								onArchive();
 							},
-							children: "▣"
+							children: "⇩"
 						}),
 						onDelete != null && (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
@@ -2805,11 +2805,11 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.open": "打开",
 			"wtp.collapse": "收起",
 			"wtp.newSession": "+ 新会话",
-			"wtp.removeWorktree": "彻底删除该 worktree",
+			"wtp.removeWorktree": "删除",
 			"wtp.removeConfirm": "彻底删除 worktree「{name}」和其中所有会话？此操作不可恢复，本地分支会保留。",
 			"wtp.removeActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作、永久删除会话并删除 worktree 吗？",
 			"wtp.removeDirtyConfirm": "worktree 有 {n} 个未提交改动，确定强制删除并永久删除会话吗？",
-			"wtp.archiveWorktree": "归档该 worktree",
+			"wtp.archiveWorktree": "归档",
 			"wtp.archiveConfirm": "归档 worktree「{name}」？将移除目录和工作区、归档其中会话并保留本地分支；可在「已归档 worktrees」中恢复。",
 			"wtp.archiveActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作、归档会话并移除 worktree 吗？",
 			"wtp.archiveDirtyConfirm": "worktree 有 {n} 个未提交改动，确定丢弃这些改动并归档吗？",
@@ -2928,11 +2928,11 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.open": "Open",
 			"wtp.collapse": "Collapse",
 			"wtp.newSession": "+ New session",
-			"wtp.removeWorktree": "Permanently delete worktree",
+			"wtp.removeWorktree": "Delete",
 			"wtp.removeConfirm": "Permanently delete worktree \"{name}\" and all of its sessions? This cannot be undone; the local branch is kept.",
 			"wtp.removeActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, permanently delete the sessions, and remove the worktree?",
 			"wtp.removeDirtyConfirm": "The worktree has {n} uncommitted change(s). Force deletion and permanently delete its sessions?",
-			"wtp.archiveWorktree": "Archive worktree",
+			"wtp.archiveWorktree": "Archive",
 			"wtp.archiveConfirm": "Archive worktree \"{name}\"? Its directory and workspace will be removed, sessions archived, and the local branch kept. Restore it later from Archived worktrees.",
 			"wtp.archiveActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, archive the sessions, and remove the worktree?",
 			"wtp.archiveDirtyConfirm": "The worktree has {n} uncommitted change(s). Discard them and archive the worktree?",
