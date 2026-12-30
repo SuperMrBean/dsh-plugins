@@ -141,6 +141,14 @@ agent 会先调用 `worktree_list`，结合项目名、分支名和已有会话�
 
 - 移除 worktree 目录和工作区、归档当前代会话、保留本地分支，并把可恢复记录保存到 `$DSH_HOME/worktree-panel-archived-worktrees.json`。项目下会显示「已归档 worktrees (N)」折叠区，可点击“恢复 worktree”重新创建原分支 worktree、重新注册工作区并取消归档会话。
 
+### `worktree_restore`
+
+```jsonc
+{ "id": "worktree_list 返回的 archivedWorktrees 记录 id" }
+```
+
+- 恢复一条已归档 worktree：按原分支在原路径重新创建 git worktree、注册 DSH 工作区，并取消归档、重新挂回该记录中的会话。原分支必须仍存在、当前没有同分支活动 worktree，且原路径未被占用。
+
 ### `worktree_convert_session`
 
 把旧的 `enter-current` 会话转换为正确的 worktree 工作区归属：原会话成功后自动归档，本轮结束后 fork 一个实施子会话绑定分支工作区。参数可带 `sessionId`（默认当前会话）、`task`、`contextMode`。

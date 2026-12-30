@@ -1884,6 +1884,13 @@ function agentTreePayload(tree, sessionLimit = AGENT_SESSION_LIMIT) {
         workspaceTitle: workspaceTitleOf(worktree),
         ...agentSessionSummary(worktree.sessions, sessionLimit),
       })),
+      archivedWorktrees: (repo.archivedWorktrees ?? []).map((record) => ({
+        id: record.id,
+        branch: record.branch,
+        path: record.path,
+        archivedAt: record.archivedAt,
+        sessions: record.sessions.map((session) => ({ id: session.id, title: session.title })),
+      })),
     })),
     workspaces: (tree.workspaces ?? []).map((workspace) => ({
       name: workspace.name,
@@ -3117,6 +3124,32 @@ function registerWorktreeArchiveTool(ctx) {
   })
 }
 
+async function handleWorktreeRestore(ctx, args) {
+  const [code, payload] = await handleRestoreArchivedWorktree(ctx, { id: String(args.id ?? "") })
+  if (code >= 200 && code < 300) {
+    invalidateTreeCache()
+    return [
+      `已恢复 worktree：${payload.path}（工作区 ${payload.workspaceId}）`,
+      ...(payload.warning ? [`注意：${payload.warning}`] : []),
+    ].join("\n")
+  }
+  throw new Error(payload?.error ?? `恢复 worktree 失败（HTTP ${code}）`)
+}
+
+function registerWorktreeRestoreTool(ctx) {
+  return defineTool({
+    name: "worktree_restore",
+    description:
+      "恢复一条已归档 worktree 记录：按原分支重新创建 worktree 目录、注册 DSH 工作区、取消归档并重新挂回归档时记录的会话。id 必须原样取自 worktree_list 返回的 archivedWorktrees；原分支必须仍存在且当前没有活动 worktree，原路径必须未被占用。",
+    parameters: {
+      id: { type: "string", required: true, description: "worktree_list 返回的 archivedWorktrees 中的归档记录 id。" },
+    },
+    output: WORKTREE_TASK_OUTPUT,
+    timeoutMs: 60_000,
+    execute: (args, exec) => handleWorktreeRestore(ctx, args),
+  })
+}
+
 // ---------------------------------------------------------------------------
 // config (worktree 落盘位置)
 // ---------------------------------------------------------------------------
@@ -3408,6 +3441,7 @@ export function apply(ctx, config) {
   ctx.tools.register(registerWorktreeConvertTool(ctx))
   ctx.tools.register(registerWorktreeRemoveTool(ctx))
   ctx.tools.register(registerWorktreeArchiveTool(ctx))
+  ctx.tools.register(registerWorktreeRestoreTool(ctx))
   ctx.systemPrompt.section({
     name: "tool:worktree-panel",
     order: 112,
