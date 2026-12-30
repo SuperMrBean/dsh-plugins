@@ -36,6 +36,9 @@ const {
   handleRestoreArchivedWorktree,
   handleSessionDeletePreview,
   handleDeleteSession,
+  handleArchivedWorktreeDeletePreview,
+  handleDeleteArchivedWorktree,
+  saveArchivedWorktrees,
 } = await import(`../lib/index.js?generation=${Date.now()}`)
 const now = Date.now()
 const oldSession = { id: "session-old-generation", title: "旧 feature/test", createdAt: now - 60_000 }
@@ -286,6 +289,32 @@ try {
   assert.equal(archived.includes(oldSession.id), false)
   const [missingCode] = await handleDeleteSession(ctx, { sessionId: "session-does-not-exist" })
   assert.equal(missingCode, 404)
+  // Deleting an archived worktree record removes its still-existing recorded
+  // sessions, then removes the record itself; unrelated sessions stay intact.
+  await saveArchivedWorktrees([{
+    id: "archived-delete-test",
+    repo: "demo-app",
+    branch: "archived/test",
+    path: join(temp, "archived-test"),
+    workspaceId: null,
+    workspaceTitle: "demo-app/archived/test",
+    createdAt: null,
+    archivedAt: new Date().toISOString(),
+    sessions: [{ id: mainSession.id, title: mainSession.title }],
+  }])
+  const [archivedPreviewCode, archivedPreview] = await handleArchivedWorktreeDeletePreview(ctx, { id: "archived-delete-test" })
+  assert.equal(archivedPreviewCode, 200, archivedPreview.error)
+  assert.equal(archivedPreview.branch, "archived/test")
+  const [archivedDeleteCode, archivedDelete] = await handleDeleteArchivedWorktree(ctx, { id: "archived-delete-test" })
+  assert.equal(archivedDeleteCode, 200, archivedDelete.error)
+  assert.deepEqual(archivedDelete.deletedSessions, [mainSession.id])
+  assert.equal(existsSync(join(sessionHome, mainSession.id)), false)
+  assert.equal(existsSync(join(projCacheDir, mainSession.id + ".json")), false)
+  assert.equal((await buildTree(ctx)).repos[0].archivedWorktrees.length, 0)
+  const archivedFileAfterDelete = JSON.parse(await readFile(join(dshHome, "worktree-panel-archived-worktrees.json"), "utf8"))
+  assert.equal(archivedFileAfterDelete.records.length, 0)
+  const [missingArchivedCode] = await handleDeleteArchivedWorktree(ctx, { id: "missing" })
+  assert.equal(missingArchivedCode, 404)
   console.log("host worktree generation test OK: archive/restore; worktree and single-session hard delete are scoped")
 } finally {
   await rm(temp, { recursive: true, force: true })

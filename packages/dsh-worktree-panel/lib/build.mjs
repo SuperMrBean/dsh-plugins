@@ -343,6 +343,8 @@ const HELPERS = `
 				".dsh-wtp-archived-meta{flex:none;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:10.5px}",
 				".dsh-wtp-archived-restore{margin-left:auto;flex:none;border:none;background:transparent;color:var(--dsw-alias-state-business-primary,#2f7cf6);font-size:11px;line-height:1.4;cursor:pointer;padding:1px 4px;border-radius:4px}",
 				".dsh-wtp-archived-restore:hover{background:rgba(47,124,246,.1)}",
+				".dsh-wtp-archived-delete{color:#d64545}",
+				".dsh-wtp-archived-delete:hover{background:rgba(214,69,69,.12);color:#c33}",
 				".dsh-wtp-archived-sessions{display:flex;flex-direction:column;gap:1px;margin:2px 0 0 4px;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:11px;opacity:.82}",
 				".dsh-wtp-archived-session{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 				".dsh-wtp-picker-row{display:flex;align-items:center;gap:6px;margin-left:14px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
@@ -424,6 +426,8 @@ const HELPERS = `
 				removeWorktree: (repo, branch, stopActivity, force) => post("/worktrees/remove", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
 				archiveWorktree: (repo, branch, stopActivity, force) => post("/worktrees/archive", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
 				restoreArchivedWorktree: (id) => post("/worktrees/restore-archived", { id }),
+				archivedWorktreeDeletePreview: (id) => post("/worktrees/archived-delete-preview", { id }),
+				deleteArchivedWorktree: (id, stopActivity) => post("/worktrees/archived-delete", { id, stopActivity: stopActivity === true }),
 				sessionDeletePreview: (sessionId) => post("/sessions/delete-preview", { sessionId }),
 				deleteSession: (sessionId, stopActivity) => post("/sessions/delete", { sessionId, stopActivity: stopActivity === true }),
 				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
@@ -1739,6 +1743,28 @@ const HELPERS = `
 					wtp.reloadDebounced(true);
 				}).catch((err) => wtp.setActionError(String((err && err.message) || err))).then(() => setBusy(null));
 			};
+			var remove = (record) => {
+				if (busy !== null) return;
+				wtp.setActionError(null);
+				setBusy(record.id);
+				wtp.api.archivedWorktreeDeletePreview(record.id).then((preview) => {
+					const active = Array.isArray(preview && preview.activeSessions) ? preview.activeSessions : [];
+					let stopActivity = false;
+					if (active.length > 0) {
+						const details = active.map((session) => session.title).join("、");
+						if (!window.confirm(t("wtp.archiveDeleteActiveConfirm", { name: record.branch, n: active.length, details }))) return null;
+						stopActivity = true;
+					} else if (!window.confirm(t("wtp.archiveDeleteConfirm", { name: record.branch, n: record.sessions.length }))) {
+						return null;
+					}
+					return wtp.api.deleteArchivedWorktree(record.id, stopActivity).then(() => {
+						const service = __wtpWorkspaceService;
+						const sessions = service != null ? service.sessions : null;
+						const refresh = sessions != null && typeof sessions.refresh === "function" ? sessions.refresh() : Promise.resolve();
+						return refresh.catch(() => {}).then(() => wtp.reloadDebounced(true));
+					});
+				}).catch((err) => wtp.setActionError(String((err && err.message) || err))).then(() => setBusy(null));
+			};
 			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-archived-section", children: [
 				(0, react_jsx_runtime.jsx)("button", {
 					type: "button",
@@ -1758,6 +1784,13 @@ const HELPERS = `
 							disabled: busy !== null,
 							onClick: (e) => { e.stopPropagation(); restore(record); },
 							children: t("wtp.archiveRestore")
+						}),
+						(0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-archived-restore dsh-wtp-archived-delete",
+							disabled: busy !== null,
+							onClick: (e) => { e.stopPropagation(); remove(record); },
+							children: t("wtp.archiveDelete")
 						})
 					] }),
 					record.sessions.length > 0 && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-archived-sessions", children: record.sessions.map((session) => (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-archived-session", title: session.title, children: session.title }, session.id)) })
@@ -3127,6 +3160,9 @@ const ZH_KEYS = [
   '"wtp.archiveRestore": "恢复 worktree"',
   '"wtp.archiveRestoreConfirm": "重新创建 worktree「{name}」并取消归档其中 {n} 个会话吗？"',
   '"wtp.archiveRestored": "已恢复 worktree「{name}」"',
+  '"wtp.archiveDelete": "删除"',
+  '"wtp.archiveDeleteConfirm": "永久删除已归档 worktree「{name}」及其中 {n} 个会话？归档记录和会话都无法恢复。"',
+  '"wtp.archiveDeleteActiveConfirm": "已归档 worktree「{name}」中仍有 {n} 个会话有未结束的工作：{details}\\n\\n停止这些工作并永久删除它们吗？"',
   '"wtp.activityTurn": "进行中的回合"',
   '"wtp.activityJob": "后台任务 {n} 个：{names}"',
   '"wtp.activitySubagent": "运行中的子智能体 {n} 个：{names}"',
@@ -3257,6 +3293,9 @@ const EN_KEYS = [
   '"wtp.archiveRestore": "Restore worktree"',
   '"wtp.archiveRestoreConfirm": "Recreate worktree \\"{name}\\" and unarchive its {n} session(s)?"',
   '"wtp.archiveRestored": "Restored worktree \\"{name}\\""',
+  '"wtp.archiveDelete": "Delete"',
+  '"wtp.archiveDeleteConfirm": "Permanently delete archived worktree \\"{name}\\" and its {n} session(s)? The record and sessions cannot be recovered."',
+  '"wtp.archiveDeleteActiveConfirm": "Archived worktree \\"{name}\\" still has {n} session(s) with unfinished work: {details}\\n\\nStop that work and permanently delete them?"',
   '"wtp.activityTurn": "an active turn"',
   '"wtp.activityJob": "{n} background job(s): {names}"',
   '"wtp.activitySubagent": "{n} running subagent(s): {names}"',

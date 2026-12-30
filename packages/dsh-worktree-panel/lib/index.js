@@ -1789,6 +1789,75 @@ async function handleRestoreArchivedWorktree(ctx, body) {
   }]
 }
 
+async function existingSessionsForArchivedRecord(ctx, record) {
+  const sessions = []
+  for (const item of record.sessions) {
+    const session = await findSessionForDeletion(ctx, item.id)
+    if (session !== null) sessions.push(session)
+  }
+  return sessions
+}
+
+async function handleArchivedWorktreeDeletePreview(ctx, body) {
+  const records = await loadArchivedWorktrees()
+  const record = records.find((item) => item.id === String(body.id ?? ""))
+  if (record === undefined) return [404, { error: "未找到该已归档 worktree" }]
+  const sessions = await existingSessionsForArchivedRecord(ctx, record)
+  try {
+    const activeSessions = await worktreeSessionActivities(ctx, sessions)
+    return [200, { id: record.id, branch: record.branch, activeSessions }]
+  } catch (error) {
+    return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
+  }
+}
+
+async function handleDeleteArchivedWorktree(ctx, body) {
+  const records = await loadArchivedWorktrees()
+  const record = records.find((item) => item.id === String(body.id ?? ""))
+  if (record === undefined) return [404, { error: "未找到该已归档 worktree" }]
+  const sessions = await existingSessionsForArchivedRecord(ctx, record)
+  let activeSessions
+  try {
+    activeSessions = await worktreeSessionActivities(ctx, sessions)
+  } catch (error) {
+    return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
+  }
+  if (activeSessions.length > 0 && body.stopActivity !== true) {
+    return [409, {
+      error: `归档 worktree 中仍有会话在结束工作，请确认停止活动后再删除：${activeSessions.map((item) => item.title).join("、")}`,
+      activeSessions,
+    }]
+  }
+  const plan = await preflightHardDeleteSessions(ctx, sessions)
+  if (!plan.ok) return [409, { error: plan.error }]
+  if (activeSessions.length > 0 && body.stopActivity === true) {
+    const stopError = await stopSessionsBeforeDelete(ctx, activeSessions)
+    if (stopError !== null) return [409, { error: stopError }]
+  }
+  const result = await executeHardDeleteSessions(ctx, sessions, plan)
+  if (result.failures.length > 0) {
+    return [500, { error: `删除归档 worktree 的会话失败：${result.failures[0].error}`, deleteFailures: result.failures }]
+  }
+  const deletedIds = new Set(result.deleted)
+  await loadHandoffs()
+  let handoffChanged = false
+  for (const item of Array.from(handoffsBySession.values())) {
+    if (deletedIds.has(String(item.sessionId)) || deletedIds.has(String(item.parentSessionId))) {
+      handoffsBySession.delete(item.sessionId)
+      handoffChanged = true
+    }
+  }
+  if (handoffChanged) await persistHandoffs()
+  await saveArchivedWorktrees(records.filter((item) => item.id !== record.id))
+  invalidateTreeCache()
+  return [200, {
+    ok: true,
+    deletedArchivedWorktree: record.id,
+    deletedSessions: result.deleted,
+    removedRecords: Math.max(0, record.sessions.length - sessions.length),
+  }]
+}
+
 async function findSessionForDeletion(ctx, rawId) {
   const id = String(rawId ?? "")
   if (!/^session-[A-Za-z0-9-]+$/.test(id)) return null
@@ -3607,6 +3676,16 @@ export function apply(ctx, config) {
     },
     {
       kind: "exact",
+      path: `${API_PREFIX}/worktrees/archived-delete-preview`,
+      handler: routeHandler(async (body) => handleArchivedWorktreeDeletePreview(ctx, body)),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/worktrees/archived-delete`,
+      handler: routeHandler(async (body) => handleDeleteArchivedWorktree(ctx, body), { mutate: true }),
+    },
+    {
+      kind: "exact",
       path: `${API_PREFIX}/worktrees/register`,
       handler: routeHandler(async (body) => handleRegisterWorktree(ctx, body), { mutate: true }),
     },
@@ -3712,6 +3791,9 @@ export {
   handleRemovePreview,
   handleArchiveWorktree,
   handleRestoreArchivedWorktree,
+  handleArchivedWorktreeDeletePreview,
+  handleDeleteArchivedWorktree,
+  saveArchivedWorktrees,
   handleSessionDeletePreview,
   handleDeleteSession,
   handoffRecords,
