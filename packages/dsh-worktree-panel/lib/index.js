@@ -1771,6 +1771,83 @@ async function handleRestoreArchivedWorktree(ctx, body) {
   }]
 }
 
+async function findSessionForDeletion(ctx, rawId) {
+  const id = String(rawId ?? "")
+  if (!/^session-[A-Za-z0-9-]+$/.test(id)) return null
+  let records = []
+  try {
+    records = await ctx.sessionQuery.listSessions()
+  } catch {
+    return null
+  }
+  const record = records.find((item) => String(item?.header?.id) === id)
+  if (record === undefined) return null
+  const sessions = await sessionMap(ctx)
+  return sessions.byId.get(id) ?? { id, title: id, running: false }
+}
+
+async function handleSessionDeletePreview(ctx, body) {
+  const session = await findSessionForDeletion(ctx, body.sessionId)
+  if (session === null) return [404, { error: "未找到该会话，可能已被删除" }]
+  try {
+    const activeSessions = await worktreeSessionActivities(ctx, [session])
+    return [200, { id: session.id, title: session.title, activeSessions }]
+  } catch (error) {
+    return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
+  }
+}
+
+async function handleDeleteSession(ctx, body) {
+  const session = await findSessionForDeletion(ctx, body.sessionId)
+  if (session === null) return [404, { error: "未找到该会话，可能已被删除" }]
+  let activeSessions
+  try {
+    activeSessions = await worktreeSessionActivities(ctx, [session])
+  } catch (error) {
+    return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
+  }
+  if (activeSessions.length > 0 && body.stopActivity !== true) {
+    return [409, {
+      error: `会话仍有未结束的工作，请确认停止活动后再删除：${activeSessions.map((item) => item.title).join("、")}`,
+      activeSessions,
+    }]
+  }
+  const plan = await preflightHardDeleteSessions(ctx, [session])
+  if (!plan.ok) return [409, { error: plan.error }]
+  if (activeSessions.length > 0 && body.stopActivity === true && typeof ctx.parallel === "function") {
+    for (const item of activeSessions) {
+      try {
+        await ctx.parallel("workspace/session-stop", { sessionId: SessionId(String(item.id)) })
+      } catch (error) {
+        console.warn("dsh-worktree-panel: failed to stop session activity before delete:", String(error?.message ?? error))
+      }
+    }
+  }
+  const result = await executeHardDeleteSessions(ctx, [session], plan)
+  if (result.failures.length > 0) {
+    return [500, { error: `删除会话失败：${result.failures[0].error}`, deleteFailures: result.failures }]
+  }
+  await loadHandoffs()
+  let changed = false
+  for (const record of Array.from(handoffsBySession.values())) {
+    if (String(record.sessionId) === String(session.id) || String(record.parentSessionId) === String(session.id)) {
+      handoffsBySession.delete(record.sessionId)
+      changed = true
+    }
+  }
+  if (changed) await persistHandoffs()
+  const archivedRecords = await loadArchivedWorktrees()
+  let archiveChanged = false
+  const nextArchived = archivedRecords.map((record) => {
+    if (!record.sessions.some((item) => item.id === String(session.id))) return record
+    archiveChanged = true
+    return { ...record, sessions: record.sessions.filter((item) => item.id !== String(session.id)) }
+  })
+  if (archiveChanged) await saveArchivedWorktrees(nextArchived)
+  invalidateTreeCache()
+  return [200, { ok: true, deletedSessionId: String(session.id) }]
+}
+
 /**
  * 切换主工作树的分支（在主仓库执行 git checkout）。
  * 已在其他 worktree 检出的分支不可切（git 限制）。
@@ -3507,6 +3584,16 @@ export function apply(ctx, config) {
     },
     {
       kind: "exact",
+      path: `${API_PREFIX}/sessions/delete-preview`,
+      handler: routeHandler(async (body) => handleSessionDeletePreview(ctx, body)),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/sessions/delete`,
+      handler: routeHandler(async (body) => handleDeleteSession(ctx, body), { mutate: true }),
+    },
+    {
+      kind: "exact",
       path: `${API_PREFIX}/worktrees/register`,
       handler: routeHandler(async (body) => handleRegisterWorktree(ctx, body), { mutate: true }),
     },
@@ -3612,6 +3699,8 @@ export {
   handleRemovePreview,
   handleArchiveWorktree,
   handleRestoreArchivedWorktree,
+  handleSessionDeletePreview,
+  handleDeleteSession,
   handoffRecords,
   dismissHandoff,
   inject,

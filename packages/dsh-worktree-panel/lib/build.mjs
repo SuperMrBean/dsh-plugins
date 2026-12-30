@@ -252,6 +252,8 @@ const HELPERS = `
 				".dsh-wtp-recent-anchor{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:20px;box-sizing:border-box;padding:0;border:none;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);cursor:pointer;transition:opacity .12s ease,color .12s ease,background-color .12s ease}",
 				".dsh-wtp-recent-anchor:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
 				".dsh-wtp-recent-anchor.dsh-wtp-pin-on{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
+				".dsh-wtp-recent-anchor.dsh-wtp-session-delete:hover:not(:disabled){background:rgba(214,69,69,.12);color:#d64545}",
+				".dsh-wtp-recent-anchor.dsh-wtp-session-delete:disabled{opacity:.35;cursor:not-allowed}",
 				".dsh-wtp-recent-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px}",
 				".dsh-wtp-recent-text{flex:1;min-width:0;display:flex;flex-direction:column}",
 				".dsh-wtp-recent-title-row{display:flex;align-items:center;gap:4px;min-width:0}",
@@ -422,6 +424,8 @@ const HELPERS = `
 				removeWorktree: (repo, branch, stopActivity, force) => post("/worktrees/remove", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
 				archiveWorktree: (repo, branch, stopActivity, force) => post("/worktrees/archive", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
 				restoreArchivedWorktree: (id) => post("/worktrees/restore-archived", { id }),
+				sessionDeletePreview: (sessionId) => post("/sessions/delete-preview", { sessionId }),
+				deleteSession: (sessionId, stopActivity) => post("/sessions/delete", { sessionId, stopActivity: stopActivity === true }),
 				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
 				switchMain: (repo, branch, create) => post("/worktrees/switch", { repo, branch, create: create === true }),
 				retryHandoff: (sessionId) => post("/handoffs/retry", { sessionId }),
@@ -824,9 +828,63 @@ const HELPERS = `
 						target: { kind: "session", value: { sessionId: node.id, displayTitle: label } },
 						label: t("actions.session.aria", { name: label }),
 						size: "row"
-					})
+					}),
+					(0, react_jsx_runtime.jsx)(__wtpSessionDeleteButton, { node })
 					] }),
 				]
+			});
+		}
+		/** 会话操作栏最右侧的彻底删除按钮；只在 SessionTree Provider 内显示。 */
+		function __wtpSessionDeleteButton({ node }) {
+			const ctx = (0, react.useContext)(__wtpGroupCtx);
+			const [busy, setBusy] = (0, react.useState)(false);
+			if (ctx === null || ctx.wtp === void 0) return null;
+			const t = ctx.t;
+			const isCurrent = ctx.currentId === node.id;
+			const title = isCurrent ? t("wtp.deleteSessionCurrent") : busy ? t("wtp.deletingSession") : t("wtp.deleteSession");
+			const onClick = (e) => {
+				e.stopPropagation();
+				if (busy || isCurrent) return;
+				const wtp = ctx.wtp;
+				wtp.setActionError(null);
+				setBusy(true);
+				wtp.api.sessionDeletePreview(node.id).then((preview) => {
+					const label = preview != null && preview.title ? preview.title : displayTitle(node, t);
+					const active = Array.isArray(preview && preview.activeSessions) ? preview.activeSessions : [];
+					let stopActivity = false;
+					if (active.length > 0) {
+						const details = active.map((session) => label + "：" + (session.activity || []).map((entry) => entry.kind === "turn" ? t("wtp.activityTurn") : entry.kind).join("、")).join("\\n");
+						if (!window.confirm(t("wtp.deleteSessionActiveConfirm", { title: label, details }))) return null;
+						stopActivity = true;
+					} else if (!window.confirm(t("wtp.deleteSessionConfirm", { title: label }))) {
+						return null;
+					}
+					return wtp.api.deleteSession(node.id, stopActivity).then(() => {
+						window.location.reload();
+					});
+				}).catch((err) => wtp.setActionError(String((err && err.message) || err))).then(() => setBusy(false));
+			};
+			return (0, react_jsx_runtime.jsx)("button", {
+				type: "button",
+				className: "dsh-wtp-recent-anchor dsh-wtp-session-delete",
+				title,
+				"aria-label": t("wtp.deleteSession"),
+				disabled: isCurrent || busy,
+				onClick,
+				children: (0, react_jsx_runtime.jsxs)("svg", {
+					viewBox: "0 0 16 16",
+					width: "16",
+					height: "16",
+					"aria-hidden": "true",
+					fill: "none",
+					stroke: "currentColor",
+					"stroke-width": "1.3",
+					"stroke-linecap": "round",
+					"stroke-linejoin": "round",
+					children: [
+						(0, react_jsx_runtime.jsx)("path", { d: "M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.5 8h6l.5-8M6.5 7v3M9.5 7v3" })
+					]
+				})
 			});
 		}
 		/** 工作区树里官方会话行的分组按钮：在 SessionTree 的 Provider 外（平铺/搜索）返回 null。 */
@@ -2413,6 +2471,8 @@ const NEW_RETURN = `			const wtpRepoByWorkspace = new Map();
 					ready: wtp.groupsReady,
 					onAssign: wtpAssignSession,
 					onAssignNew: wtpOpenNewGroup,
+					currentId: current,
+					wtp,
 					t
 				},
 				children: (0, react_jsx_runtime.jsxs)("div", {
@@ -2998,7 +3058,7 @@ src = src.replace(SERVICE_OLD, SERVICE_NEW)
 // 4c. group-assign button inside the official session row actions
 // ---------------------------------------------------------------------------
 const SESSION_ROW_ACTION_OLD = `children:renderSlot(\`sidebar.workspaces.session.row.action\`,{sessionId:node.id,displayTitle:row.title})`
-const SESSION_ROW_ACTION_NEW = `children:[(0,react_jsx_runtime.jsx)(__wtpSessionGroupButton,{node}),renderSlot(\`sidebar.workspaces.session.row.action\`,{sessionId:node.id,displayTitle:row.title})]`
+const SESSION_ROW_ACTION_NEW = `children:[(0,react_jsx_runtime.jsx)(__wtpSessionGroupButton,{node}),renderSlot(\`sidebar.workspaces.session.row.action\`,{sessionId:node.id,displayTitle:row.title}),(0,react_jsx_runtime.jsx)(__wtpSessionDeleteButton,{node})]`
 if (src.split(SESSION_ROW_ACTION_OLD).length !== 2) {
   throw new Error(
     "patch anchor not found or ambiguous: the session row action slot moved — re-check this patch point",
@@ -3042,6 +3102,11 @@ const ZH_KEYS = [
   '"wtp.removeConfirm": "彻底删除 worktree「{name}」和其中所有会话？此操作不可恢复，本地分支会保留。"',
   '"wtp.removeActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\\n{details}\\n\\n停止这些工作、永久删除会话并删除 worktree 吗？"',
   '"wtp.removeDirtyConfirm": "worktree 有 {n} 个未提交改动，确定强制删除并永久删除会话吗？"',
+  '"wtp.deleteSession": "删除会话"',
+  '"wtp.deleteSessionCurrent": "当前会话不能在这里删除，请先切换到其他会话"',
+  '"wtp.deletingSession": "删除中…"',
+  '"wtp.deleteSessionConfirm": "彻底删除会话「{title}」？对话、消息和本地会话记录将被永久删除，无法恢复。"',
+  '"wtp.deleteSessionActiveConfirm": "会话「{title}」仍有未结束的工作：\\n{details}\\n\\n停止这些工作并永久删除该会话吗？"',
   '"wtp.archiveWorktree": "归档"',
   '"wtp.archiveConfirm": "归档 worktree「{name}」？将移除目录和工作区、归档其中会话并保留本地分支；可在「已归档 worktrees」中恢复。"',
   '"wtp.archiveActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\\n{details}\\n\\n停止这些工作、归档会话并移除 worktree 吗？"',
@@ -3167,6 +3232,11 @@ const EN_KEYS = [
   '"wtp.removeConfirm": "Permanently delete worktree \\"{name}\\" and all of its sessions? This cannot be undone; the local branch is kept."',
   '"wtp.removeActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\\n{details}\\n\\nStop that work, permanently delete the sessions, and remove the worktree?"',
   '"wtp.removeDirtyConfirm": "The worktree has {n} uncommitted change(s). Force deletion and permanently delete its sessions?"',
+  '"wtp.deleteSession": "Delete session"',
+  '"wtp.deleteSessionCurrent": "The current session cannot be deleted here; switch to another session first"',
+  '"wtp.deletingSession": "Deleting…"',
+  '"wtp.deleteSessionConfirm": "Permanently delete session \\"{title}\\"? Its conversation, messages and local session record will be removed and cannot be recovered."',
+  '"wtp.deleteSessionActiveConfirm": "Session \\"{title}\\" still has unfinished work:\\n{details}\\n\\nStop that work and permanently delete the session?"',
   '"wtp.archiveWorktree": "Archive"',
   '"wtp.archiveConfirm": "Archive worktree \\"{name}\\"? Its directory and workspace will be removed, sessions archived, and the local branch kept. Restore it later from Archived worktrees."',
   '"wtp.archiveActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\\n{details}\\n\\nStop that work, archive the sessions, and remove the worktree?"',

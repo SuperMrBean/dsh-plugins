@@ -34,6 +34,8 @@ const {
   handleRemovePreview,
   handleArchiveWorktree,
   handleRestoreArchivedWorktree,
+  handleSessionDeletePreview,
+  handleDeleteSession,
 } = await import(`../lib/index.js?generation=${Date.now()}`)
 const now = Date.now()
 const oldSession = { id: "session-old-generation", title: "旧 feature/test", createdAt: now - 60_000 }
@@ -146,7 +148,7 @@ ctx.parallel = async (name, input) => {
 const sessionHome = join(dshHome, "sessions", "bucket-main")
 const projCacheDir = join(dshHome, "storages", "session_projcache", "sessions")
 await mkdir(projCacheDir, { recursive: true })
-for (const session of [oldSession, newSession, legacySession]) {
+for (const session of [oldSession, newSession, legacySession, mainSession]) {
   await mkdir(join(sessionHome, session.id), { recursive: true })
   await writeFile(join(sessionHome, session.id, "session.v4.jsonl.zstd"), "dummy")
   await writeFile(join(projCacheDir, session.id + ".json"), "{}")
@@ -257,7 +259,20 @@ try {
   assert.deepEqual(closedSessions, [newSession.id], "live session data is closed before its storage is removed")
   assert.equal(fakeSessionStore.store.has(newSession.id), false, "live session entry is detached from the store")
   assert.deepEqual(deleted, ["ws-feature-test", "ws-restored"])
-  console.log("host worktree generation test OK: archive/restore; hard delete removes only current sessions")
+  // Single-session deletion: exact id only, including archived sessions the
+  // user explicitly targets, without touching the other persisted sessions.
+  const [sessionPreviewCode, sessionPreview] = await handleSessionDeletePreview(ctx, { sessionId: oldSession.id })
+  assert.equal(sessionPreviewCode, 200, sessionPreview.error)
+  assert.deepEqual(sessionPreview.activeSessions, [])
+  const [sessionDeleteCode, sessionDeleted] = await handleDeleteSession(ctx, { sessionId: oldSession.id })
+  assert.equal(sessionDeleteCode, 200, sessionDeleted.error)
+  assert.equal(existsSync(join(sessionHome, oldSession.id)), false)
+  assert.equal(existsSync(join(projCacheDir, oldSession.id + ".json")), false)
+  assert.equal(existsSync(join(sessionHome, mainSession.id)), true, "unrelated session storage survives")
+  assert.equal(archived.includes(oldSession.id), false)
+  const [missingCode] = await handleDeleteSession(ctx, { sessionId: "session-does-not-exist" })
+  assert.equal(missingCode, 404)
+  console.log("host worktree generation test OK: archive/restore; worktree and single-session hard delete are scoped")
 } finally {
   await rm(temp, { recursive: true, force: true })
 }
