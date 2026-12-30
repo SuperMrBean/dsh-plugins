@@ -1377,6 +1377,29 @@ async function worktreeSessionActivities(ctx, sessions) {
   return active
 }
 
+/** Stop confirmed active work and verify it is gone before any hard deletion. */
+async function stopSessionsBeforeDelete(ctx, activeSessions) {
+  if (activeSessions.length === 0) return null
+  if (typeof ctx.parallel !== "function") return "当前 DSH 不支持停止会话活动，未执行删除"
+  for (const item of activeSessions) {
+    try {
+      await ctx.parallel("workspace/session-stop", { sessionId: SessionId(String(item.id)) })
+    } catch (error) {
+      return `停止会话活动失败，未执行删除：${String(error?.message ?? error)}`
+    }
+  }
+  let remaining
+  try {
+    remaining = await worktreeSessionActivities(ctx, activeSessions.map((item) => ({ id: item.id, title: item.title, running: false })))
+  } catch (error) {
+    return `无法确认会话活动是否已停止，未执行删除：${String(error?.message ?? error)}`
+  }
+  if (remaining.length > 0) {
+    return `会话仍有未结束的工作，未执行删除：${remaining.map((item) => item.title).join("、")}`
+  }
+  return null
+}
+
 function liveSessionServices(ctx) {
   return {
     agents: ctx.get("agents") ?? ctx.agents,
@@ -1623,16 +1646,9 @@ async function handleRemoveWorktree(ctx, body) {
         sessions: managedSessions.map((session) => ({ id: String(session.id), title: session.title })),
       }
     : null
-  if (activeSessions.length > 0 && body.stopActivity === true && typeof ctx.parallel === "function") {
-    for (const session of activeSessions) {
-      try {
-        await ctx.parallel("workspace/session-stop", { sessionId: SessionId(session.id) })
-      } catch (error) {
-        // Match the official stop-and-archive flow: report but still attempt
-        // the stop providers once more inside archiveSession after git succeeds.
-        console.warn("dsh-worktree-panel: failed to stop worktree session activity:", String(error?.message ?? error))
-      }
-    }
+  if (activeSessions.length > 0 && body.stopActivity === true) {
+    const stopError = await stopSessionsBeforeDelete(ctx, activeSessions)
+    if (stopError !== null) return [409, { error: stopError }]
   }
   const removed = await git(
     ["worktree", "remove", target, ...(body.force ? ["--force"] : [])],
@@ -1816,14 +1832,9 @@ async function handleDeleteSession(ctx, body) {
   }
   const plan = await preflightHardDeleteSessions(ctx, [session])
   if (!plan.ok) return [409, { error: plan.error }]
-  if (activeSessions.length > 0 && body.stopActivity === true && typeof ctx.parallel === "function") {
-    for (const item of activeSessions) {
-      try {
-        await ctx.parallel("workspace/session-stop", { sessionId: SessionId(String(item.id)) })
-      } catch (error) {
-        console.warn("dsh-worktree-panel: failed to stop session activity before delete:", String(error?.message ?? error))
-      }
-    }
+  if (activeSessions.length > 0 && body.stopActivity === true) {
+    const stopError = await stopSessionsBeforeDelete(ctx, activeSessions)
+    if (stopError !== null) return [409, { error: stopError }]
   }
   const result = await executeHardDeleteSessions(ctx, [session], plan)
   if (result.failures.length > 0) {

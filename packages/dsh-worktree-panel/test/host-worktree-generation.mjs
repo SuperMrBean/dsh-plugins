@@ -132,6 +132,7 @@ ctx.get = (name) => {
   return undefined
 }
 let backgroundActive = false
+let stopShouldFail = false
 const stopped = []
 ctx.waterfall = async (name, input, fallback) => {
   assert.equal(name, "workspace/session-activity")
@@ -140,6 +141,7 @@ ctx.waterfall = async (name, input, fallback) => {
 }
 ctx.parallel = async (name, input) => {
   if (name === "workspace/session-stop") {
+    if (stopShouldFail) throw new Error("simulated stop failure")
     stopped.push(String(input.sessionId))
     if (String(input.sessionId) === newSession.id) backgroundActive = false
   }
@@ -207,6 +209,13 @@ try {
   assert.equal(existsSync(worktree), true)
   assert.equal(archived.length, 1, "failed archive changes no session state")
   await rm(join(worktree, "dirty.txt"), { force: true })
+  stopShouldFail = true
+  const [stopFailCode, stopFailPayload] = await handleArchiveWorktree(ctx, { repo: "demo-app", branch, stopActivity: true })
+  assert.equal(stopFailCode, 409)
+  assert.match(stopFailPayload.error, /停止会话活动失败/)
+  assert.equal(existsSync(worktree), true)
+  assert.equal(archived.length, 1, "stop failure does not archive or delete sessions")
+  stopShouldFail = false
 
   // Archive after explicit stop confirmation: remove the worktree, archive the
   // current-generation sessions, keep the old-generation archived session
