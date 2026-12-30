@@ -1042,9 +1042,11 @@ async function buildTree(ctx) {
       wtKeys.add(key)
       let workspaceId = null
       let createdAt = null
+      let workspaceObj = null
       try {
         // 只解析已有注册，不自动注册子目录（注册由用户显式操作触发）。
         const ws = await resolveWorkspaceByPath(ctx, key)
+        workspaceObj = ws ?? null
         workspaceId = ws?.id ?? null
         // 悬停卡片上的创建时间：已注册就沿用工作区的 createdAt（与工作区行一致），
         // 未注册则退回目录自身的创建时间，保证每个 worktree 都有时间可显示。
@@ -1064,7 +1066,7 @@ async function buildTree(ctx) {
         ahead: state.ahead,
         behind: state.behind,
         upstream: state.upstream,
-        sessions: sessionsUnder(sessions.byCwd, key),
+        sessions: currentWorktreeSessions(ctx, workspaceObj, sessionsUnder(sessions.byCwd, key)),
         workspaceId,
         createdAt,
       }

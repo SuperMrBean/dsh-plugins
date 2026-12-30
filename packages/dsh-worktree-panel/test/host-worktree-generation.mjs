@@ -184,6 +184,11 @@ try {
   assert.ok(archived.includes(oldSession.id), "startup reconciliation archives the old-generation session")
   assert.equal(archived.includes(newSession.id), false, "current-generation member is not archived")
   assert.equal(archived.includes(legacySession.id), false, "legacy enter-current session is not treated as stale")
+  const filteredTree = await buildTree(ctx)
+  const filteredWt = filteredTree.repos[0].worktrees.find((item) => item.branch === branch)
+  assert.equal(filteredWt.sessions.some((s) => s.id === oldSession.id), false, "archived old-generation session is not regrouped into the recreated worktree")
+  assert.ok(filteredWt.sessions.some((s) => s.id === newSession.id), "current session remains visible")
+  assert.ok(filteredWt.sessions.some((s) => s.id === legacySession.id), "unarchived legacy session remains visible")
 
   // A rejected git removal must not archive or delete any sessions.
   await writeFile(join(worktree, "dirty.txt"), "uncommitted\n")
