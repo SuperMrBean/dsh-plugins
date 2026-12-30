@@ -218,6 +218,7 @@ const HELPERS = `
 				".dsh-wtp-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:none;background:transparent;border-radius:50%;color:var(--dsw-alias-label-secondary,#5f6672);cursor:pointer;font-size:12px;line-height:1}",
 				".dsh-wtp-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.16));color:var(--dsw-alias-label-primary,#222831)}",
 				".dsh-wtp-icon-btn-danger:hover{background:rgba(214,69,69,.12);color:#d64545}",
+				".dsh-wtp-icon-btn-archive:hover{background:rgba(46,160,67,.14);color:#2e9b55}",
 				// 侧栏视图切换：最近会话 / 置顶 / 工作区 三个文字 tab（下划线高亮），各自占满列表高度。
 				".dsh-wtp-tabs{display:flex;flex:none;gap:12px;margin:0 8px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.14))}",
 				".dsh-wtp-tab{position:relative;height:30px;padding:0 2px;border:none;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12.5px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer}",
@@ -1592,7 +1593,7 @@ const HELPERS = `
 						}),
 						onArchive != null && (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
-							className: "dsh-wtp-icon-btn",
+							className: "dsh-wtp-icon-btn dsh-wtp-icon-btn-archive",
 							title: t("wtp.archiveWorktree"),
 							onClick: (e) => {
 								e.stopPropagation();
