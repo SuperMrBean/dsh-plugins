@@ -45,9 +45,10 @@ const oldSession = { id: "session-old-generation", title: "旧 feature/test", cr
 const newSession = { id: "session-new-generation", title: "新 feature/test", createdAt: now }
 const mainSession = { id: "session-main", title: "主工作树会话", createdAt: now - 120_000 }
 const legacySession = { id: "session-legacy-moved", title: "旧 enter-current 会话", createdAt: now - 120_000 }
-const allSessions = [oldSession, newSession, mainSession, legacySession]
+const extraSession = { id: "session-extra-single", title: "单会话活动测试", createdAt: now - 100_000 }
+const allSessions = [oldSession, newSession, mainSession, legacySession, extraSession]
 const records = allSessions.map((session) => ({
-  header: { id: session.id, cwd: session.id === mainSession.id || session.id === legacySession.id ? repo : worktree, createdAt: session.createdAt },
+  header: { id: session.id, cwd: session.id === mainSession.id || session.id === legacySession.id || session.id === extraSession.id ? repo : worktree, createdAt: session.createdAt },
   live: session.id === legacySession.id,
   persisted: true,
 }))
@@ -136,24 +137,28 @@ ctx.get = (name) => {
 }
 let backgroundActive = false
 let stopShouldFail = false
+const activeSessionIds = new Set()
 const stopped = []
 ctx.waterfall = async (name, input, fallback) => {
   assert.equal(name, "workspace/session-activity")
-  if (backgroundActive && String(input.sessionId) === newSession.id) return [{ kind: "job", id: "job-1", label: "build" }]
+  const id = String(input.sessionId)
+  if (backgroundActive && id === newSession.id || activeSessionIds.has(id)) return [{ kind: "job", id: "job-1", label: "build" }]
   return await fallback()
 }
 ctx.parallel = async (name, input) => {
   if (name === "workspace/session-stop") {
     if (stopShouldFail) throw new Error("simulated stop failure")
-    stopped.push(String(input.sessionId))
-    if (String(input.sessionId) === newSession.id) backgroundActive = false
+    const id = String(input.sessionId)
+    stopped.push(id)
+    if (id === newSession.id) backgroundActive = false
+    activeSessionIds.delete(id)
   }
 }
 
 const sessionHome = join(dshHome, "sessions", "bucket-main")
 const projCacheDir = join(dshHome, "storages", "session_projcache", "sessions")
 await mkdir(projCacheDir, { recursive: true })
-for (const session of [oldSession, newSession, legacySession, mainSession]) {
+for (const session of [oldSession, newSession, legacySession, mainSession, extraSession]) {
   await mkdir(join(sessionHome, session.id), { recursive: true })
   await writeFile(join(sessionHome, session.id, "session.v4.jsonl.zstd"), "dummy")
   await writeFile(join(projCacheDir, session.id + ".json"), "{}")
@@ -162,6 +167,8 @@ await writeFile(join(dshHome, "worktree-panel-titles.json"), JSON.stringify({
   [oldSession.id]: oldSession.title,
   [newSession.id]: newSession.title,
   [legacySession.id]: legacySession.title,
+  [extraSession.id]: extraSession.title,
+  [mainSession.id]: mainSession.title,
 }))
 await writeFile(join(dshHome, "worktree-panel-groups.json"), JSON.stringify({
   version: 1,
@@ -289,6 +296,26 @@ try {
   assert.equal(archived.includes(oldSession.id), false)
   const [missingCode] = await handleDeleteSession(ctx, { sessionId: "session-does-not-exist" })
   assert.equal(missingCode, 404)
+  // Single-session activity guard: block without confirmation, fail closed if
+  // stopping fails, and delete only after confirmed stop clears the activity.
+  activeSessionIds.add(extraSession.id)
+  const [extraPreviewCode, extraPreview] = await handleSessionDeletePreview(ctx, { sessionId: extraSession.id })
+  assert.equal(extraPreviewCode, 200, extraPreview.error)
+  assert.deepEqual(extraPreview.activeSessions.map((item) => item.id), [extraSession.id])
+  const [extraBlockedCode] = await handleDeleteSession(ctx, { sessionId: extraSession.id })
+  assert.equal(extraBlockedCode, 409)
+  assert.equal(existsSync(join(sessionHome, extraSession.id)), true)
+  stopShouldFail = true
+  const [extraStopFailedCode, extraStopFailed] = await handleDeleteSession(ctx, { sessionId: extraSession.id, stopActivity: true })
+  assert.equal(extraStopFailedCode, 409)
+  assert.match(extraStopFailed.error, /停止会话活动失败/)
+  assert.equal(existsSync(join(sessionHome, extraSession.id)), true, "failed stop keeps single-session storage")
+  stopShouldFail = false
+  const [extraDeleteCode, extraDeleted] = await handleDeleteSession(ctx, { sessionId: extraSession.id, stopActivity: true })
+  assert.equal(extraDeleteCode, 200, extraDeleted.error)
+  assert.equal(existsSync(join(sessionHome, extraSession.id)), false)
+  assert.equal(existsSync(join(projCacheDir, extraSession.id + ".json")), false)
+  assert.equal(stopped.includes(extraSession.id), true)
   // Deleting an archived worktree record removes its still-existing recorded
   // sessions, then removes the record itself; unrelated sessions stay intact.
   await saveArchivedWorktrees([{
@@ -302,12 +329,18 @@ try {
     archivedAt: new Date().toISOString(),
     sessions: [{ id: mainSession.id, title: mainSession.title }],
   }])
+  activeSessionIds.add(mainSession.id)
   const [archivedPreviewCode, archivedPreview] = await handleArchivedWorktreeDeletePreview(ctx, { id: "archived-delete-test" })
   assert.equal(archivedPreviewCode, 200, archivedPreview.error)
   assert.equal(archivedPreview.branch, "archived/test")
-  const [archivedDeleteCode, archivedDelete] = await handleDeleteArchivedWorktree(ctx, { id: "archived-delete-test" })
+  assert.deepEqual(archivedPreview.activeSessions.map((item) => item.id), [mainSession.id])
+  const [archivedBlockedCode] = await handleDeleteArchivedWorktree(ctx, { id: "archived-delete-test" })
+  assert.equal(archivedBlockedCode, 409)
+  assert.equal(existsSync(join(sessionHome, mainSession.id)), true)
+  const [archivedDeleteCode, archivedDelete] = await handleDeleteArchivedWorktree(ctx, { id: "archived-delete-test", stopActivity: true })
   assert.equal(archivedDeleteCode, 200, archivedDelete.error)
   assert.deepEqual(archivedDelete.deletedSessions, [mainSession.id])
+  assert.equal(stopped.includes(mainSession.id), true)
   assert.equal(existsSync(join(sessionHome, mainSession.id)), false)
   assert.equal(existsSync(join(projCacheDir, mainSession.id + ".json")), false)
   assert.equal((await buildTree(ctx)).repos[0].archivedWorktrees.length, 0)
