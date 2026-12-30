@@ -719,7 +719,18 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 						return null;
 					}
 					return wtp.api.deleteSession(node.id, stopActivity).then(() => {
-						window.location.reload();
+						const service = __wtpWorkspaceService;
+						const sessions = service != null ? service.sessions : null;
+						if (sessions == null || typeof sessions.refresh !== "function") {
+							window.location.reload();
+							return;
+						}
+						return sessions.refresh().then(() => {
+							wtp.reloadDebounced(true);
+						}).catch((err) => {
+							wtp.setActionError(String((err && err.message) || err));
+							wtp.reloadDebounced(true);
+						});
 					});
 				}).catch((err) => wtp.setActionError(String((err && err.message) || err))).then(() => setBusy(false));
 			};
