@@ -223,6 +223,7 @@ try {
     "worktree_task",
     "worktree_convert_session",
     "worktree_remove",
+    "worktree_archive",
   ])
   assert.ok(registeredSections.some((section) =>
     section.name === "tool:worktree-panel" && section.text.includes("已有工作区自动派单")))

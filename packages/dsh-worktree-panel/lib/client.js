@@ -189,6 +189,18 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				".dsh-wtp-status-clean{color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
 				".dsh-wtp-nested{margin-left:18px;padding-left:8px;border-left:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));animation:dsh-wtp-nested-in .14s ease}",
 				"@keyframes dsh-wtp-nested-in{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}",
+				".dsh-wtp-archived-section{margin-left:14px;margin-top:3px}",
+				".dsh-wtp-archived-toggle{display:flex;align-items:center;gap:4px;width:100%;padding:4px 8px;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12px;line-height:1.3;cursor:pointer;text-align:left}",
+				".dsh-wtp-archived-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-secondary,#5f6672)}",
+				".dsh-wtp-archived-entries{margin:2px 0 2px 8px;padding-left:8px;border-left:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08))}",
+				".dsh-wtp-archived-item{padding:4px 6px;border-radius:6px}",
+				".dsh-wtp-archived-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1))}",
+				".dsh-wtp-archived-head{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px}",
+				".dsh-wtp-archived-meta{flex:none;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:10.5px}",
+				".dsh-wtp-archived-restore{margin-left:auto;flex:none;border:none;background:transparent;color:var(--dsw-alias-state-business-primary,#2f7cf6);font-size:11px;line-height:1.4;cursor:pointer;padding:1px 4px;border-radius:4px}",
+				".dsh-wtp-archived-restore:hover{background:rgba(47,124,246,.1)}",
+				".dsh-wtp-archived-sessions{display:flex;flex-direction:column;gap:1px;margin:2px 0 0 4px;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:11px;opacity:.82}",
+				".dsh-wtp-archived-session{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 				".dsh-wtp-picker-row{display:flex;align-items:center;gap:6px;margin-left:14px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a919e)}",
 				".dsh-wtp-picker-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-state-business-primary,#2f7cf6)}",
 				".dsh-wtp-picker-open{margin-left:14px;padding:2px 8px 8px}",
@@ -265,7 +277,9 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				initRepo: (path) => post("/repos/init", { path }),
 				createWorktree: (repo, branch) => post("/worktrees", { repo, branch }),
 				removePreview: (repo, branch) => post("/worktrees/remove-preview", { repo, branch }),
-				removeWorktree: (repo, branch, stopActivity) => post("/worktrees/remove", { repo, branch, stopActivity: stopActivity === true }),
+				removeWorktree: (repo, branch, stopActivity, force) => post("/worktrees/remove", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
+				archiveWorktree: (repo, branch, stopActivity, force) => post("/worktrees/archive", { repo, branch, stopActivity: stopActivity === true, force: force === true }),
+				restoreArchivedWorktree: (id) => post("/worktrees/restore-archived", { id }),
 				registerWorktree: (repo, branch) => post("/worktrees/register", { repo, branch }),
 				switchMain: (repo, branch, create) => post("/worktrees/switch", { repo, branch, create: create === true }),
 				retryHandoff: (sessionId) => post("/handoffs/retry", { sessionId }),
@@ -1407,7 +1421,7 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 		 *  悬停时浮现状态点 / 「＋」新会话 / 「✕」删除。固定行高，悬停不撑高。
 		 *  点击行 = 展开/收起；按钮点击均 stopPropagation。
 		 *  悬停整行还出 hover 卡片（名称 / 路径 / 创建时间），点卡片复制路径 —— 与工作区行同款。 */
-		function __wtpWorktreeRow({ name, pill, dirty, expanded, onToggle, sessions, overflow, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenu, useContextMenuOpener, useSessionAccess, dragFactory, accountKey, onNewSession, onDelete, main, onPillClick, path, createdAt, home, rowKey, t }) {
+		function __wtpWorktreeRow({ name, pill, dirty, expanded, onToggle, sessions, overflow, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenu, useContextMenuOpener, useSessionAccess, dragFactory, accountKey, onNewSession, onDelete, onArchive, main, onPillClick, path, createdAt, home, rowKey, t }) {
 			const ownRow = (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-worktree-row" + (main ? " dsh-wtp-worktree-row-main" : ""), "data-wtp-key": rowKey, onClick: onToggle, children: [
 					(0, react_jsx_runtime.jsx)(__wtpBranchIcon, { expanded }),
 					(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-worktree-name" + (main ? " dsh-wtp-worktree-name-main" : ""), children: name }),
@@ -1434,6 +1448,16 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 								onNewSession();
 							},
 							children: "+"
+						}),
+						onArchive != null && (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-icon-btn",
+							title: t("wtp.archiveWorktree"),
+							onClick: (e) => {
+								e.stopPropagation();
+								onArchive();
+							},
+							children: "▣"
 						}),
 						onDelete != null && (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
@@ -1490,6 +1514,46 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 			] });
 		}
 		/** 迁移确认/结果块：从 LocationRow 抽出，减少嵌套层级。 */
+		function __wtpArchivedWorktrees({ repo, expanded, onToggle, wtp, t }) {
+			var [busy, setBusy] = (0, react.useState)(null);
+			var records = Array.isArray(repo.archivedWorktrees) ? repo.archivedWorktrees : [];
+			if (records.length === 0) return null;
+			var restore = (record) => {
+				if (busy !== null) return;
+				if (!window.confirm(t("wtp.archiveRestoreConfirm", { name: record.branch, n: record.sessions.length }))) return;
+				wtp.setActionError(null);
+				setBusy(record.id);
+				wtp.api.restoreArchivedWorktree(record.id).then((r) => {
+					if (r != null && r.warning) wtp.setActionError(r.warning);
+					wtp.reloadDebounced(true);
+				}).catch((err) => wtp.setActionError(String((err && err.message) || err))).then(() => setBusy(null));
+			};
+			return (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-archived-section", children: [
+				(0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					className: "dsh-wtp-archived-toggle",
+					"aria-expanded": expanded,
+					onClick: (e) => { e.stopPropagation(); onToggle(); },
+					children: (expanded ? "▾ " : "▸ ") + t("wtp.archivedWorktrees", { n: records.length })
+				}),
+				expanded && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-archived-entries", children: records.map((record) => (0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-archived-item", children: [
+					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-archived-head", children: [
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-worktree-name", children: record.branch }),
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-archived-meta", children: String(record.archivedAt || "").slice(0, 10) }),
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-archived-meta", children: t("wtp.archiveSessions", { n: record.sessions.length }) }),
+						(0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "dsh-wtp-archived-restore",
+							disabled: busy !== null,
+							onClick: (e) => { e.stopPropagation(); restore(record); },
+							children: t("wtp.archiveRestore")
+						})
+					] }),
+					record.sessions.length > 0 && (0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-archived-sessions", children: record.sessions.map((session) => (0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-archived-session", title: session.title, children: session.title }, session.id)) })
+				] }, record.id)) })
+			] });
+		}
+
 		function __wtpMigrationBox({ migrate, t, onConfirm, onCancel, onClose }) {
 			if (migrate === null) return null;
 			return (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
@@ -2580,7 +2644,10 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 													wtp.setActionError(null);
 													wtp.api.removePreview(repo.name, wt.name).then((preview) => {
 														const active = Array.isArray(preview && preview.activeSessions) ? preview.activeSessions : [];
+														const dirty = typeof (preview && preview.dirty) === "number" ? preview.dirty : 0;
 														let stopActivity = false;
+														let force = false;
+														let confirmed = false;
 														if (active.length > 0) {
 															const summarize = (activity) => (activity || []).map((entry) => {
 																const items = Array.isArray(entry.items) ? entry.items : [];
@@ -2595,10 +2662,55 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 															const details = active.map((session) => session.title + "：" + summarize(session.activity)).join("\n");
 															if (!window.confirm(t("wtp.removeActiveConfirm", { n: active.length, details }))) return null;
 															stopActivity = true;
-														} else if (!window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
+															confirmed = true;
+														}
+														if (dirty > 0) {
+															if (!window.confirm(t("wtp.removeDirtyConfirm", { n: dirty }))) return null;
+															force = true;
+															confirmed = true;
+														}
+														if (!confirmed && !window.confirm(t("wtp.removeConfirm", { name: wt.name }))) {
 															return null;
 														}
-														return wtp.api.removeWorktree(repo.name, wt.name, stopActivity).then((r) => {
+														return wtp.api.removeWorktree(repo.name, wt.name, stopActivity, force).then((r) => {
+															if (r != null && r.warning) wtp.setActionError(r.warning);
+															wtp.reloadDebounced(true);
+														});
+													}).catch((err) => wtp.setActionError(String((err && err.message) || err)));
+												},
+												onArchive: () => {
+													wtp.setActionError(null);
+													wtp.api.removePreview(repo.name, wt.name).then((preview) => {
+														const active = Array.isArray(preview && preview.activeSessions) ? preview.activeSessions : [];
+														const dirty = typeof (preview && preview.dirty) === "number" ? preview.dirty : 0;
+														let stopActivity = false;
+														let force = false;
+														let confirmed = false;
+														if (active.length > 0) {
+															const summarize = (activity) => (activity || []).map((entry) => {
+																const items = Array.isArray(entry.items) ? entry.items : [];
+																const names = items.map((item) => item.label || item.id).join("、");
+																const n = items.length;
+																if (entry.kind === "turn") return t("wtp.activityTurn");
+																if (entry.kind === "job") return t("wtp.activityJob", { n, names });
+																if (entry.kind === "subagent") return t("wtp.activitySubagent", { n, names });
+																if (entry.kind === "schedule") return t("wtp.activitySchedule", { n, names });
+																return t("wtp.activityOther", { kind: entry.kind, n, names });
+															}).join("；");
+															const details = active.map((session) => session.title + "：" + summarize(session.activity)).join("\n");
+															if (!window.confirm(t("wtp.archiveActiveConfirm", { n: active.length, details }))) return null;
+															stopActivity = true;
+															confirmed = true;
+														}
+														if (dirty > 0) {
+															if (!window.confirm(t("wtp.archiveDirtyConfirm", { n: dirty }))) return null;
+															force = true;
+															confirmed = true;
+														}
+														if (!confirmed && !window.confirm(t("wtp.archiveConfirm", { name: wt.name }))) {
+															return null;
+														}
+														return wtp.api.archiveWorktree(repo.name, wt.name, stopActivity, force).then((r) => {
 															if (r != null && r.warning) wtp.setActionError(r.warning);
 															wtp.reloadDebounced(true);
 														});
@@ -2606,7 +2718,17 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 												},
 												t
 											}, "wt-" + wtKey);
-										})
+										}),
+										repo !== void 0 && group.expanded && (0, react_jsx_runtime.jsx)(__wtpArchivedWorktrees, {
+											repo,
+											expanded: wtpExpanded["archived-wts:" + repo.name] === true,
+											onToggle: () => {
+												const key = "archived-wts:" + repo.name;
+												setWtpExpanded((v) => ({ ...v, [key]: v[key] !== true }));
+											},
+											wtp,
+											t
+										}, "archived-wts-" + repo.name)
 									]
 								}, group.key);
 							})
@@ -2683,9 +2805,19 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.open": "打开",
 			"wtp.collapse": "收起",
 			"wtp.newSession": "+ 新会话",
-			"wtp.removeWorktree": "删除该 worktree",
-			"wtp.removeConfirm": "确定删除 worktree「{name}」？未提交的改动会丢失。",
-			"wtp.removeActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作并归档会话，然后删除 worktree 吗？",
+			"wtp.removeWorktree": "彻底删除该 worktree",
+			"wtp.removeConfirm": "彻底删除 worktree「{name}」和其中所有会话？此操作不可恢复，本地分支会保留。",
+			"wtp.removeActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作、永久删除会话并删除 worktree 吗？",
+			"wtp.removeDirtyConfirm": "worktree 有 {n} 个未提交改动，确定强制删除并永久删除会话吗？",
+			"wtp.archiveWorktree": "归档该 worktree",
+			"wtp.archiveConfirm": "归档 worktree「{name}」？将移除目录和工作区、归档其中会话并保留本地分支；可在「已归档 worktrees」中恢复。",
+			"wtp.archiveActiveConfirm": "该 worktree 下有 {n} 个会话仍有未结束的工作：\n{details}\n\n停止这些工作、归档会话并移除 worktree 吗？",
+			"wtp.archiveDirtyConfirm": "worktree 有 {n} 个未提交改动，确定丢弃这些改动并归档吗？",
+			"wtp.archivedWorktrees": "已归档 worktrees ({n})",
+			"wtp.archiveSessions": "{n} 个会话",
+			"wtp.archiveRestore": "恢复 worktree",
+			"wtp.archiveRestoreConfirm": "重新创建 worktree「{name}」并取消归档其中 {n} 个会话吗？",
+			"wtp.archiveRestored": "已恢复 worktree「{name}」",
 			"wtp.activityTurn": "进行中的回合",
 			"wtp.activityJob": "后台任务 {n} 个：{names}",
 			"wtp.activitySubagent": "运行中的子智能体 {n} 个：{names}",
@@ -2763,7 +2895,7 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.handoffRetry": "重试交接",
 			"wtp.handoffDismiss": "忽略",
 			"wtp.handoffRemoveWorktree": "删除 worktree",
-			"wtp.handoffRemoveConfirm": "删除 worktree「{name}」？未提交的改动会丢失。",
+			"wtp.handoffRemoveConfirm": "彻底删除 worktree「{name}」及其中的会话？此操作不可恢复。",
 			"wtp.taskModeEnter": "当前会话进入（兼容）",
 			"wtp.taskModeEnterHint": "保留同一会话，只切换当前目录，不新建会话；DSH 的官方工作区归属仍在主工作树",
 			"wtp.taskModeNewSession": "新建会话",
@@ -2796,9 +2928,19 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.open": "Open",
 			"wtp.collapse": "Collapse",
 			"wtp.newSession": "+ New session",
-			"wtp.removeWorktree": "Remove worktree",
-			"wtp.removeConfirm": "Remove worktree \"{name}\"? Uncommitted changes will be lost.",
-			"wtp.removeActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, archive the sessions, and remove the worktree?",
+			"wtp.removeWorktree": "Permanently delete worktree",
+			"wtp.removeConfirm": "Permanently delete worktree \"{name}\" and all of its sessions? This cannot be undone; the local branch is kept.",
+			"wtp.removeActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, permanently delete the sessions, and remove the worktree?",
+			"wtp.removeDirtyConfirm": "The worktree has {n} uncommitted change(s). Force deletion and permanently delete its sessions?",
+			"wtp.archiveWorktree": "Archive worktree",
+			"wtp.archiveConfirm": "Archive worktree \"{name}\"? Its directory and workspace will be removed, sessions archived, and the local branch kept. Restore it later from Archived worktrees.",
+			"wtp.archiveActiveConfirm": "{n} session(s) in this worktree still have unfinished work:\n{details}\n\nStop that work, archive the sessions, and remove the worktree?",
+			"wtp.archiveDirtyConfirm": "The worktree has {n} uncommitted change(s). Discard them and archive the worktree?",
+			"wtp.archivedWorktrees": "Archived worktrees ({n})",
+			"wtp.archiveSessions": "{n} session(s)",
+			"wtp.archiveRestore": "Restore worktree",
+			"wtp.archiveRestoreConfirm": "Recreate worktree \"{name}\" and unarchive its {n} session(s)?",
+			"wtp.archiveRestored": "Restored worktree \"{name}\"",
 			"wtp.activityTurn": "an active turn",
 			"wtp.activityJob": "{n} background job(s): {names}",
 			"wtp.activitySubagent": "{n} running subagent(s): {names}",
@@ -2876,7 +3018,7 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.handoffRetry": "Retry handoff",
 			"wtp.handoffDismiss": "Dismiss",
 			"wtp.handoffRemoveWorktree": "Remove worktree",
-			"wtp.handoffRemoveConfirm": "Remove worktree \"{name}\"? Uncommitted changes will be lost.",
+			"wtp.handoffRemoveConfirm": "Permanently delete worktree \"{name}\" and its sessions? This cannot be undone.",
 			"wtp.taskModeEnter": "Enter in this session (legacy)",
 			"wtp.taskModeEnterHint": "Keep the same session and only switch its working directory; DSH still assigns its official workspace to the main worktree",
 			"wtp.taskModeNewSession": "Start a new session",

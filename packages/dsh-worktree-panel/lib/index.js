@@ -10,7 +10,7 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { existsSync, statSync } from "node:fs"
-import { mkdir, readFile, writeFile, readdir, realpath, rename } from "node:fs/promises"
+import { mkdir, readFile, writeFile, readdir, realpath, rename, rm } from "node:fs/promises"
 import { join, basename, dirname, isAbsolute } from "node:path"
 import { homedir } from "node:os"
 import { randomUUID } from "node:crypto"
@@ -23,6 +23,7 @@ const execFileAsync = promisify(execFile)
 const MANIFEST_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel.json")
 const GROUPS_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel-groups.json")
 const HANDOFFS_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel-handoffs.json")
+const ARCHIVED_WORKTREES_PATH = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "worktree-panel-archived-worktrees.json")
 /** Chrome-like group palette; the file stores the key, the client renders the hex. */
 const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan"]
 const API_PREFIX = "/api/dsh-worktree"
@@ -32,7 +33,7 @@ const inject = ["webServer", "sessions", "workspaceRegistry", "systemPrompt", "s
 
 const GUIDANCE = "本机已安装 dsh-worktree-panel 插件（DSH Web GUI 的 worktree 分支管理面板）：为 git 项目增加 worktree 维度——项目组内展示主工作树与各分支 worktree，可创建/删除 worktree、切换主分支。worktree 默认存于 <项目>/.dsh/workspaces/，可在设置中改为全局路径。用户提到「worktree 面板 / 分支管理」时即指本插件。"
 
-const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\nFork 模式创建前必须在对话中确认分支名：必须显式传 branch，不允许静默自动生成。contextMode 可选：full（默认，完整继承已完成上下文）、summary（只带最近对话摘录，节省上下文）、blank（新空白实施会话）。交接状态卡会展示等待/创建/失败并允许重试；失败不会重复创建分支。旧的 enter-current 会话如果要修正官方工作区归属，用 worktree_convert_session（可选 sessionId，默认当前会话；可带 task/contextMode）：保留原会话作为讨论记录，本轮结束后 fork 新实施会话绑定正确的 worktree 工作区。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；fork 模式缺 branch 时必须先向用户确认，不能静默生成；兼容模式才自动生成。\n\n删除 worktree：用 worktree_remove（参数 repo、branch，可选 force、stopActivity）。删除前按官方 workspace/session-activity 检查回合、后台任务、子 agent、定时任务；有活动会拒绝并列出，只有用户明确确认停止活动后才传 stopActivity:true。git 删除成功后才归档会话，失败不改归档状态；force 只强制处理未提交改动，不绕过活动检查；分支本身保留。"
+const TOOL_GUIDANCE = "当用户要求「创建 worktree 并修复/实现 xxx」或在某个项目里隔离地做改动时，用 worktree_task 工具：它为该项目创建分支和 git worktree，并把目录注册为工作区。创建前会自动 fetch/prune 相关远端，新分支默认基于该基准分支最新的远端跟踪提交（不会强行改主工作树的本地分支）；已有分支在可快进时会先快进。默认（worktreeTaskMode=fork）是带上下文的交接：可以在当前工作树先讨论需求，在对话中确定分支名后再调用；它会在本轮结束后自动从当前讨论会话 fork 一个继承已完成轮次历史的新会话，把子会话的初始目录设为目标 worktree、归到新 worktree 工作区并自动注入 task 开始实施，原会话留在原工作区作为讨论记录。因此调用后请正常结束本轮，不要继续在当前会话实施，不要再调用 worktree_session/worktree_task，也不要用 workingDirectory.set 假装迁移同一会话。插件设置 worktreeTaskMode=enter-current 是兼容模式，只把同一会话的当前工作目录切到 worktree（官方工作区仍属于主工作树）；worktreeTaskMode=new-session 只新建空白会话，不继承讨论上下文。项目名用 worktree 面板里的项目名。\n\nFork 模式创建前必须在对话中确认分支名：必须显式传 branch，不允许静默自动生成。contextMode 可选：full（默认，完整继承已完成上下文）、summary（只带最近对话摘录，节省上下文）、blank（新空白实施会话）。交接状态卡会展示等待/创建/失败并允许重试；失败不会重复创建分支。旧的 enter-current 会话如果要修正官方工作区归属，用 worktree_convert_session（可选 sessionId，默认当前会话；可带 task/contextMode）：保留原会话作为讨论记录，本轮结束后 fork 新实施会话绑定正确的 worktree 工作区。\n\n已有工作区自动派单：当用户明确要求「根据需求自动找工作区/worktree 并新建会话」「继续某个需求」或「在某项目/需求下另起会话」时，先调用 worktree_list（已明确项目时传 repo 过滤），根据项目名、主工作树/分支名、已有会话标题和任务描述判断归属，再调用 worktree_session({ path, task })。path 必须原样取自列表结果，不要拼接或猜测。已有会话只用于判断归属，不要复用；worktree_session 总会在目标目录新建会话并后台开始任务，且不会创建分支或 worktree。若用户明确要求「在已有 session 上继续」「续聊某个会话」，改用 worktree_session_continue({ sessionId, task })：sessionId 必须原样取自 worktree_list，工具只向原会话追加任务；运行中排为后续轮次，空闲则立即开始，已持久化的冷会话先 resume 再继续，绝不新建会话。只有一个高置信匹配时才自动派发；多个候选或无法确定时，列出项目/分支/目录请用户选择，不要猜。只能唯一确定项目、没有对应分支 worktree 且用户未要求隔离新分支时，可派到该项目主工作树。\n\n分支命名规则（worktree_task 的 branch 参数）：修复类 → fix/<英文连字符（kebab）命名>；功能类 → feature/<英文连字符（kebab）命名>。请根据用户描述自动生成简短英文小写、用连字符连接的（kebab-case）分支名，例如「修复登录页偶发崩溃」→ fix/login-page-crash、「实现导出 PDF」→ feature/export-pdf。若用户已明确给出分支名就沿用；fork 模式缺 branch 时必须先向用户确认，不能静默生成；兼容模式才自动生成。\n\n彻底删除 worktree：用 worktree_remove（参数 repo、branch，可选 force、stopActivity）；不可恢复，会永久删除 worktree、工作区和其中全部会话，仅保留本地分支。可恢复的收尾用 worktree_archive：移除 worktree/工作区、归档会话并在面板「已归档 worktrees」保留历史。两者都在删除前按官方 workspace/session-activity 检查回合、后台任务、子 agent、定时任务；有活动会拒绝并列出，只有用户明确确认停止活动后才传 stopActivity:true；force 只强制处理未提交改动，不绕过活动检查。"
 
 // ---------------------------------------------------------------------------
 // git helpers
@@ -918,6 +919,64 @@ async function resolveWorkspaceByPath(ctx, path) {
 }
 
 // ---------------------------------------------------------------------------
+// archived worktrees (retired worktrees, separate from the current topology)
+// ---------------------------------------------------------------------------
+let archivedWorktreesCache = null
+let archivedWorktreesLoad = null
+
+function normalizeArchivedWorktree(raw) {
+  if (raw === null || typeof raw !== "object") return null
+  if (typeof raw.id !== "string" || raw.id === "") return null
+  if (typeof raw.repo !== "string" || raw.repo === "") return null
+  if (typeof raw.branch !== "string" || raw.branch === "") return null
+  if (typeof raw.path !== "string" || raw.path === "") return null
+  const sessions = []
+  const seen = new Set()
+  for (const item of Array.isArray(raw.sessions) ? raw.sessions : []) {
+    if (item === null || typeof item !== "object" || typeof item.id !== "string" || item.id === "" || seen.has(item.id)) continue
+    seen.add(item.id)
+    sessions.push({ id: item.id, title: typeof item.title === "string" ? item.title : item.id })
+  }
+  return {
+    id: raw.id,
+    repo: raw.repo,
+    branch: raw.branch,
+    path: raw.path,
+    workspaceId: typeof raw.workspaceId === "string" ? raw.workspaceId : null,
+    workspaceTitle: typeof raw.workspaceTitle === "string" ? raw.workspaceTitle : "",
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : null,
+    archivedAt: typeof raw.archivedAt === "string" ? raw.archivedAt : new Date().toISOString(),
+    sessions,
+  }
+}
+
+async function loadArchivedWorktrees() {
+  if (archivedWorktreesCache !== null) return archivedWorktreesCache
+  if (archivedWorktreesLoad === null) {
+    archivedWorktreesLoad = (async () => {
+      try {
+        const data = JSON.parse(await readFile(ARCHIVED_WORKTREES_PATH, "utf8"))
+        archivedWorktreesCache = (Array.isArray(data?.records) ? data.records : [])
+          .map(normalizeArchivedWorktree)
+          .filter((record) => record !== null)
+      } catch {
+        archivedWorktreesCache = []
+      }
+      return archivedWorktreesCache
+    })()
+  }
+  return await archivedWorktreesLoad
+}
+
+async function saveArchivedWorktrees(records) {
+  archivedWorktreesCache = records
+  await mkdir(dirname(ARCHIVED_WORKTREES_PATH), { recursive: true })
+  const temporary = ARCHIVED_WORKTREES_PATH + "." + process.pid + ".tmp"
+  await writeFile(temporary, JSON.stringify({ version: 1, records }, null, 2) + "\n")
+  await rename(temporary, ARCHIVED_WORKTREES_PATH)
+}
+
+// ---------------------------------------------------------------------------
 // tree
 // ---------------------------------------------------------------------------
 /** 有界并发 map：对 items 逐项跑 async fn，同时最多 limit 个在跑。 */
@@ -960,6 +1019,7 @@ async function buildTree(ctx) {
   // 避免标题 fold（读全量日志）在单次 /tree 里跑两遍。
   const sessions = await sessionMap(ctx)
   const manifest = await loadManifestSeeded(ctx, sessions)
+  const archivedWorktrees = await loadArchivedWorktrees()
 
   // 并行收集每个 repo 的 git 拓扑 + worktree 详情（git 调用互相独立）。
   const repoResults = await mapLimit(manifest.repos, 8, async (repo) => {
@@ -1079,6 +1139,10 @@ async function buildTree(ctx) {
       behind: r.main.behind,
       branches: r.branches,
       worktrees: r.worktrees,
+      archivedWorktrees: archivedWorktrees
+        .filter((record) => record.repo === r.repo.name)
+        .slice()
+        .sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt))),
       sessions: sessionsUnderExcluding(sessions.byCwd, r.mainKey, excludeKeys),
       workspaceId: mainWorkspaceId,
       workspaceTitle: mainWorkspaceTitle,
@@ -1311,6 +1375,162 @@ async function worktreeSessionActivities(ctx, sessions) {
   return active
 }
 
+function liveSessionServices(ctx) {
+  return {
+    agents: ctx.get("agents") ?? ctx.agents,
+    sessions: ctx.get("sessions") ?? ctx.sessions,
+  }
+}
+
+/** Refuse hard deletion when this DSH runtime lacks the teardown shape we know. */
+function checkHardDeleteSupport(ctx, sessions) {
+  const { agents, sessions: sessionStore } = liveSessionServices(ctx)
+  if (sessions.length > 0 && (agents === undefined || sessionStore === undefined)) {
+    return "当前 DSH 无法安全卸载活动会话（缺少 agents/sessions 服务）"
+  }
+  for (const serverSession of sessions) {
+    const id = SessionId(String(serverSession.id))
+    if (typeof agents?.get === "function" && agents.get(id) !== undefined) {
+      const agent = agents.get(id)
+      if (!(agents.store instanceof Map) || typeof agents.detachEntered !== "function"
+        || typeof agent?.cancel !== "function" || typeof agent?.whenIdle !== "function"
+        || agent?.scope === undefined || typeof agent.scope.dispose !== "function") {
+        return `当前 DSH 无法安全卸载活动会话 ${serverSession.id}，未执行删除`
+      }
+    }
+    if (typeof sessionStore?.get === "function" && sessionStore.get(id) !== undefined) {
+      const liveSession = sessionStore.get(id)
+      if (!(sessionStore.store instanceof Map) || typeof sessionStore.detachEntered !== "function"
+        || liveSession?.data === undefined || typeof liveSession.data.close !== "function") {
+        return `当前 DSH 无法安全卸载活动会话 ${serverSession.id}，未执行删除`
+      }
+    }
+  }
+  return null
+}
+
+async function findSessionArtifactDirs(sessionId) {
+  if (!/^session-[A-Za-z0-9-]+$/.test(sessionId)) return []
+  const root = join(process.env.DSH_HOME || join(homedir(), ".dsh"), "sessions")
+  const found = []
+  let buckets
+  try {
+    buckets = await readdir(root, { withFileTypes: true })
+  } catch {
+    return found
+  }
+  for (const bucket of buckets) {
+    if (!bucket.isDirectory()) continue
+    const dir = join(root, bucket.name)
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (entry.name === sessionId && entry.isDirectory()) found.push(join(dir, entry.name))
+    }
+  }
+  return found
+}
+
+async function preflightHardDeleteSessions(ctx, sessions) {
+  const supportError = checkHardDeleteSupport(ctx, sessions)
+  if (supportError !== null) return { ok: false, error: supportError }
+  const dirsById = new Map()
+  for (const serverSession of sessions) {
+    const dirs = await findSessionArtifactDirs(String(serverSession.id))
+    if (dirs.length > 1) {
+      return { ok: false, error: `会话 ${serverSession.id} 匹配到多个存储目录，为避免误删已取消` }
+    }
+    dirsById.set(String(serverSession.id), dirs)
+  }
+  return { ok: true, dirsById }
+}
+
+async function disposeLiveSessionForDelete(ctx, sessionId) {
+  const id = SessionId(sessionId)
+  const { agents, sessions } = liveSessionServices(ctx)
+  const agent = typeof agents?.get === "function" ? agents.get(id) : undefined
+  const agentEntry = agents?.store instanceof Map ? agents.store.get(id) : undefined
+  const liveSession = typeof sessions?.get === "function" ? sessions.get(id) : undefined
+  const sessionEntry = sessions?.store instanceof Map ? sessions.store.get(id) : undefined
+  if (agent !== undefined) {
+    if (typeof agent.cancel === "function") agent.cancel({ kind: "disposed" }, { keepInbox: true })
+    if (typeof agent.whenIdle === "function") await agent.whenIdle()
+    if (agent.scope !== undefined && typeof agent.scope.dispose === "function") await agent.scope.dispose()
+    if (agentEntry !== undefined && typeof agents.detachEntered === "function") agents.detachEntered(agentEntry)
+  }
+  if (liveSession !== undefined) {
+    if (liveSession.data !== undefined && typeof liveSession.data.close === "function") await liveSession.data.close()
+    if (sessionEntry !== undefined && typeof sessions.detachEntered === "function") sessions.detachEntered(sessionEntry)
+  }
+}
+
+async function removeHardDeletedSessionReferences(ctx, ids) {
+  const registry = ctx.workspaceRegistry
+  const idSet = new Set(ids)
+  for (const sessionId of ids) {
+    if (typeof registry?.unarchiveSession === "function") {
+      try {
+        await registry.unarchiveSession(SessionId(sessionId))
+      } catch {
+        /* an unarchived or already-missing session needs no unarchive */
+      }
+    }
+  }
+  for (const workspace of registry?.list?.() ?? []) {
+    const memberIds = Array.isArray(workspace.sessionIds) ? [...workspace.sessionIds] : []
+    for (const sessionId of memberIds) {
+      if (!idSet.has(String(sessionId))) continue
+      try {
+        await workspace.detachSession(SessionId(String(sessionId)))
+      } catch (error) {
+        console.warn("dsh-worktree-panel: failed to detach deleted session from workspace:", String(error?.message ?? error))
+      }
+    }
+  }
+  const cache = await loadTitleCache()
+  let titleChanged = false
+  for (const sessionId of ids) if (cache.delete(sessionId)) titleChanged = true
+  if (titleChanged) await saveTitleCache()
+  const groupData = await loadGroups()
+  removeSessionsFromGroups(groupData.groups, ids)
+  await saveGroups(groupData)
+}
+
+async function executeHardDeleteSessions(ctx, sessions, plan) {
+  const deleted = []
+  const failures = []
+  const home = process.env.DSH_HOME || join(homedir(), ".dsh")
+  for (const serverSession of sessions) {
+    const id = String(serverSession.id)
+    try {
+      await disposeLiveSessionForDelete(ctx, id)
+      await removeHardDeletedSessionReferences(ctx, [id])
+      for (const dir of plan.dirsById.get(id) ?? []) await rm(dir, { recursive: true, force: false })
+      for (const fileName of [id + ".json", id.replace(/^session-/, "") + ".json"]) {
+        await rm(join(home, "storages", "session_projcache", "sessions", fileName), { force: true })
+      }
+      deleted.push(id)
+    } catch (error) {
+      failures.push({ id, title: serverSession.title, error: String(error?.message ?? error) })
+    }
+  }
+  return { deleted, failures }
+}
+
+/** Sessions owned by this worktree generation (not archived remnants of an older one). */
+function currentWorktreeSessions(ctx, targetWorkspace, inside) {
+  const archivedIds = new Set((ctx.workspaceRegistry?.archivedSessionIds ?? []).map(String))
+  const memberIds = new Set((targetWorkspace?.sessionIds ?? []).map(String))
+  return inside.filter((session) => {
+    const id = String(session.id)
+    return !archivedIds.has(id) || memberIds.has(id)
+  })
+}
+
 async function handleRemovePreview(ctx, body) {
   const manifest = await loadManifestSeeded(ctx)
   const repo = manifest.repos.find((r) => r.name === body.repo)
@@ -1324,9 +1544,18 @@ async function handleRemovePreview(ctx, body) {
   if (!wt || !existsSync(wt.path)) return [404, { error: `未找到 worktree：${branch}` }]
   const sessions = await sessionMap(ctx)
   const inside = sessionsUnder(sessions.byCwd, await canonical(wt.path))
+  let targetWorkspace = null
   try {
-    const activeSessions = await worktreeSessionActivities(ctx, inside)
-    return [200, { activeSessions }]
+    targetWorkspace = await resolveWorkspaceByPath(ctx, wt.path)
+  } catch {
+    /* not registered */
+  }
+  const managedSessions = currentWorktreeSessions(ctx, targetWorkspace, inside)
+  try {
+    const activeSessions = await worktreeSessionActivities(ctx, managedSessions)
+    invalidateGitCaches()
+    const state = await porcelainState(wt.path)
+    return [200, { activeSessions, dirty: state.dirty }]
   } catch (error) {
     return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
   }
@@ -1347,15 +1576,23 @@ async function handleRemoveWorktree(ctx, body) {
   const target = wt.path
   const sessions = await sessionMap(ctx)
   const inside = sessionsUnder(sessions.byCwd, await canonical(target))
+  // 解析目标工作区（在目录删除前解析：resolveByPath 对不存在的目录可能失配）。
+  let targetWorkspace = null
+  try {
+    targetWorkspace = await resolveWorkspaceByPath(ctx, target)
+  } catch {
+    /* not registered */
+  }
+  const managedSessions = currentWorktreeSessions(ctx, targetWorkspace, inside)
   let activeSessions
   try {
-    activeSessions = await worktreeSessionActivities(ctx, inside)
+    activeSessions = await worktreeSessionActivities(ctx, managedSessions)
   } catch (error) {
     return [409, { error: `无法确认会话是否还有后台工作：${String(error?.message ?? error)}` }]
   }
   if (activeSessions.length > 0 && body.stopActivity !== true) {
     return [409, {
-      error: `有 ${activeSessions.length} 个会话仍有未结束的工作，请确认停止并归档后再删除：${activeSessions.map((s) => s.title).join("、")}`,
+      error: `有 ${activeSessions.length} 个会话仍有未结束的工作，请确认停止这些活动后再继续：${activeSessions.map((s) => s.title).join("、")}`,
       activeSessions,
     }]
   }
@@ -1366,14 +1603,24 @@ async function handleRemoveWorktree(ctx, body) {
   if (worktreeState.dirty != null && worktreeState.dirty > 0 && body.force !== true) {
     return [400, { error: `删除失败：worktree 有 ${worktreeState.dirty} 个未提交改动，请先提交或确认强制删除` }]
   }
-  // 解析目标工作区（在目录删除前解析：resolveByPath 对不存在的目录可能失配）。
-  let targetWorkspace = null
-  try {
-    const key = await canonical(target)
-    targetWorkspace = await resolveWorkspaceByPath(ctx, target)
-  } catch {
-    /* not registered */
+  let hardDeletePlan = null
+  if (body.archiveOnly !== true) {
+    hardDeletePlan = await preflightHardDeleteSessions(ctx, managedSessions)
+    if (!hardDeletePlan.ok) return [409, { error: hardDeletePlan.error }]
   }
+  const archivedRecord = body.archiveOnly === true
+    ? {
+        id: randomUUID(),
+        repo: repo.name,
+        branch,
+        path: target,
+        workspaceId: targetWorkspace?.id ?? null,
+        workspaceTitle: targetWorkspace?.title ?? `${repo.name}/${branch}`,
+        createdAt: targetWorkspace?.createdAt ?? null,
+        archivedAt: new Date().toISOString(),
+        sessions: managedSessions.map((session) => ({ id: String(session.id), title: session.title })),
+      }
+    : null
   if (activeSessions.length > 0 && body.stopActivity === true && typeof ctx.parallel === "function") {
     for (const session of activeSessions) {
       try {
@@ -1391,20 +1638,29 @@ async function handleRemoveWorktree(ctx, body) {
   )
   if (!removed.ok) return [400, { error: `删除失败：${removed.error}` }]
   await git(["worktree", "prune"], root)
-  // Only archive after git has actually removed the worktree. A failed remove
-  // (for example due to uncommitted changes) must leave session state intact.
+  // Only mutate session state after git has actually removed the worktree. A
+  // failed remove (for example due to uncommitted changes) must leave sessions
+  // and archived history intact.
   const archiveFailures = []
-  if (typeof ctx.workspaceRegistry.archiveSession === "function") {
-    for (const session of inside) {
-      try {
-        await ctx.workspaceRegistry.archiveSession(
-          SessionId(String(session.id)),
-          body.stopActivity === true ? { stopActivity: true } : undefined,
-        )
-      } catch (error) {
-        archiveFailures.push({ id: String(session.id), title: session.title, error: String(error?.message ?? error) })
+  let deletedSessions = []
+  let deleteFailures = []
+  if (body.archiveOnly === true) {
+    if (typeof ctx.workspaceRegistry.archiveSession === "function") {
+      for (const session of managedSessions) {
+        try {
+          await ctx.workspaceRegistry.archiveSession(
+            SessionId(String(session.id)),
+            body.stopActivity === true ? { stopActivity: true } : undefined,
+          )
+        } catch (error) {
+          archiveFailures.push({ id: String(session.id), title: session.title, error: String(error?.message ?? error) })
+        }
       }
     }
+  } else {
+    const result = await executeHardDeleteSessions(ctx, managedSessions, hardDeletePlan)
+    deletedSessions = result.deleted
+    deleteFailures = result.failures
   }
   // 删除了 worktree 就无条件注销其工作区注册：目录已不存在，保留的注册只会让
   // 工作区数量不变，客户端侧边栏（按 workspaces.length 变化触发 /tree 刷新）就不会
@@ -1418,21 +1674,101 @@ async function handleRemoveWorktree(ctx, body) {
   }
   await loadHandoffs()
   let handoffJournalChanged = false
+  const deletedSet = new Set(deletedSessions)
   for (const finished of Array.from(handoffsBySession.values())) {
-    if (finished.repo === repo.name && finished.branch === branch) {
+    if (finished.repo === repo.name && finished.branch === branch
+      || deletedSet.has(String(finished.sessionId)) || deletedSet.has(String(finished.parentSessionId))) {
       handoffsBySession.delete(finished.sessionId)
       handoffJournalChanged = true
     }
   }
   if (handoffJournalChanged) await persistHandoffs()
-  if (archiveFailures.length > 0) {
+  if (body.archiveOnly === true) {
+    let archiveRecordError = null
+    try {
+      const records = await loadArchivedWorktrees()
+      await saveArchivedWorktrees([...records, archivedRecord])
+    } catch (error) {
+      archiveRecordError = String(error?.message ?? error)
+    }
+    invalidateTreeCache()
+    const warnings = []
+    if (archiveFailures.length > 0) warnings.push(`${archiveFailures.length} 个会话归档失败：${archiveFailures.map((f) => f.title).join("、")}`)
+    if (archiveRecordError !== null) warnings.push(`历史记录保存失败：${archiveRecordError}`)
     return [200, {
       ok: true,
-      archiveFailures,
-      warning: `worktree 已删除，但有 ${archiveFailures.length} 个会话归档失败：${archiveFailures.map((f) => f.title).join("、")}`,
+      archivedWorktree: archivedRecord,
+      ...(archiveFailures.length > 0 ? { archiveFailures } : {}),
+      ...(warnings.length > 0 ? { warning: `worktree 已移除，但${warnings.join("；")}` } : {}),
     }]
   }
-  return [200, { ok: true }]
+  invalidateTreeCache()
+  if (deleteFailures.length > 0) {
+    return [200, {
+      ok: true,
+      deletedSessions,
+      deleteFailures,
+      warning: `worktree 已删除，但有 ${deleteFailures.length} 个会话彻底删除失败：${deleteFailures.map((f) => f.title).join("、")}`,
+    }]
+  }
+  return [200, { ok: true, deletedSessions }]
+}
+
+async function handleArchiveWorktree(ctx, body) {
+  return await handleRemoveWorktree(ctx, { ...body, archiveOnly: true })
+}
+
+async function handleRestoreArchivedWorktree(ctx, body) {
+  const records = await loadArchivedWorktrees()
+  const record = records.find((item) => item.id === String(body.id ?? ""))
+  if (record === undefined) return [404, { error: "未找到该已归档 worktree" }]
+  const manifest = await loadManifestSeeded(ctx)
+  const repo = manifest.repos.find((r) => r.name === record.repo)
+  if (!repo) return [404, { error: `未找到项目：${record.repo}` }]
+  const root = await gitCommonRoot(repo.path)
+  if (root === null) return [400, { error: `项目不是有效的 git 仓库：${repo.path}` }]
+  const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${record.branch}`], root)
+  if (!exists.ok) return [409, { error: `分支「${record.branch}」已不存在，无法重新创建 worktree` }]
+  const wts = await listWorktrees(root)
+  if (wts.some((item) => item.branch === record.branch)) {
+    return [409, { error: `分支「${record.branch}」当前已有 worktree，无法恢复历史记录` }]
+  }
+  if (existsSync(record.path)) return [409, { error: `原路径已存在：${record.path}` }]
+  await mkdir(dirname(record.path), { recursive: true })
+  const added = await git(["worktree", "add", record.path, record.branch], root)
+  if (!added.ok) return [400, { error: `重新创建 worktree 失败：${added.error}` }]
+  let workspace = null
+  try {
+    workspace = await ctx.workspaceRegistry.create(record.path, record.workspaceTitle || `${repo.name}/${record.branch}`)
+  } catch (error) {
+    await git(["worktree", "remove", record.path], root)
+    return [500, { error: `重新注册工作区失败：${String(error?.message ?? error)}` }]
+  }
+  const warnings = []
+  let restored = 0
+  for (const session of record.sessions) {
+    try {
+      await ctx.workspaceRegistry.unarchiveSession(SessionId(session.id))
+      restored++
+    } catch (error) {
+      warnings.push(`${session.title || session.id} 取消归档失败：${String(error?.message ?? error)}`)
+    }
+    try {
+      await workspace.attachSession(SessionId(session.id))
+    } catch (error) {
+      warnings.push(`${session.title || session.id} 挂回工作区失败：${String(error?.message ?? error)}`)
+    }
+  }
+  await saveArchivedWorktrees(records.filter((item) => item.id !== record.id))
+  invalidateGitCaches()
+  invalidateTreeCache()
+  return [200, {
+    ok: true,
+    path: record.path,
+    workspaceId: workspace.id,
+    restoredSessions: restored,
+    ...(warnings.length > 0 ? { warning: warnings.join("；") } : {}),
+  }]
 }
 
 /**
@@ -2723,7 +3059,7 @@ async function handleWorktreeRemove(ctx, args) {
   if (code >= 200 && code < 300) {
     invalidateTreeCache()
     return [
-      `已删除 worktree：项目 ${repo} / 分支 ${branch}${force ? "（force）" : ""}`,
+      `已彻底删除 worktree：项目 ${repo} / 分支 ${branch}${force ? "（force）" : ""}；已删除 ${payload?.deletedSessions?.length ?? 0} 个会话`,
       ...(payload?.warning ? [`注意：${payload.warning}`] : []),
     ].join("\n")
   }
@@ -2735,16 +3071,49 @@ function registerWorktreeRemoveTool(ctx) {
   return defineTool({
     name: "worktree_remove",
     description:
-      "删除指定项目下某分支的 git worktree（含 prune，并按需注销其 DSH 工作区），git 删除成功后才归档其中的会话。删除前会检查与官方归档相同的 workspace/session-activity；若有回合、后台任务、子 agent 或定时任务等活动会拒绝并返回活动明细，只有用户明确确认停止这些活动后才可传 stopActivity:true。force 只用于丢弃未提交改动，不再绕过活动检查。用于用户要求「删除/移除 worktree」、「清理隔离分支」时。",
+      "彻底删除指定项目下某分支的 git worktree、DSH 工作区以及其中全部会话（含归档会话，会话存储永久删除，不可恢复；本地分支保留）。删除前会检查与官方归档相同的 workspace/session-activity；若有回合、后台任务、子 agent 或定时任务等活动会拒绝并返回活动明细，只有用户明确确认停止这些活动后才可传 stopActivity:true。force 只用于丢弃未提交改动，不绕过活动检查。用于用户明确要求「彻底删除 worktree 和会话」时。",
     parameters: {
       repo: { type: "string", required: true, description: "worktree 面板中的项目名。" },
       branch: { type: "string", required: true, description: "要删除的 worktree 对应分支名（如 fix/login-page-crash）。" },
       force: { type: "boolean", description: "是否强制删除并丢弃未提交改动。缺省 false；不会绕过会话活动检查。" },
-      stopActivity: { type: "boolean", description: "仅在用户已明确确认停止活动后传 true：先停止会话的后台工作，git 删除成功后再归档。缺省 false。" },
+      stopActivity: { type: "boolean", description: "仅在用户已明确确认停止活动并删除会话后传 true：先停止会话的后台工作。缺省 false。" },
     },
     output: WORKTREE_TASK_OUTPUT,
     timeoutMs: 60_000,
     execute: (args, exec) => handleWorktreeRemove(ctx, args),
+  })
+}
+
+async function handleWorktreeArchive(ctx, args) {
+  const repo = String(args.repo ?? "")
+  const branch = String(args.branch ?? "")
+  const force = args.force === true
+  const stopActivity = args.stopActivity === true
+  const [code, payload] = await handleArchiveWorktree(ctx, { repo, branch, force, stopActivity })
+  if (code >= 200 && code < 300) {
+    invalidateTreeCache()
+    return [
+      `已归档 worktree：项目 ${repo} / 分支 ${branch}；可在面板的「已归档 worktrees」中恢复`,
+      ...(payload?.warning ? [`注意：${payload.warning}`] : []),
+    ].join("\n")
+  }
+  throw new Error(payload?.error ?? `归档 worktree 失败（HTTP ${code}）`)
+}
+
+function registerWorktreeArchiveTool(ctx) {
+  return defineTool({
+    name: "worktree_archive",
+    description:
+      "归档指定项目下某分支的 worktree：移除目录和 DSH 工作区、归档其中会话、保留本地分支，并在面板「已归档 worktrees」中保存可恢复的记录。删除前后都以官方 workspace/session-activity 检查活动；有回合、后台任务、子 agent 或定时任务的活动会拒绝，只有用户明确确认停止后才传 stopActivity:true。这是可恢复操作；彻底删除用 worktree_remove。",
+    parameters: {
+      repo: { type: "string", required: true, description: "worktree 面板中的项目名。" },
+      branch: { type: "string", required: true, description: "要归档的 worktree 对应分支名。" },
+      force: { type: "boolean", description: "是否强制丢弃未提交改动并归档。缺省 false；不会绕过活动检查。" },
+      stopActivity: { type: "boolean", description: "仅在用户明确确认停止活动后传 true：先停止会话的后台工作再归档。缺省 false。" },
+    },
+    output: WORKTREE_TASK_OUTPUT,
+    timeoutMs: 60_000,
+    execute: (args, exec) => handleWorktreeArchive(ctx, args),
   })
 }
 
@@ -3038,6 +3407,7 @@ export function apply(ctx, config) {
   ctx.tools.register(registerWorktreeTaskTool(ctx))
   ctx.tools.register(registerWorktreeConvertTool(ctx))
   ctx.tools.register(registerWorktreeRemoveTool(ctx))
+  ctx.tools.register(registerWorktreeArchiveTool(ctx))
   ctx.systemPrompt.section({
     name: "tool:worktree-panel",
     order: 112,
@@ -3090,6 +3460,16 @@ export function apply(ctx, config) {
       kind: "exact",
       path: `${API_PREFIX}/worktrees/remove-preview`,
       handler: routeHandler(async (body) => handleRemovePreview(ctx, body)),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/worktrees/archive`,
+      handler: routeHandler(async (body) => handleArchiveWorktree(ctx, body), { mutate: true }),
+    },
+    {
+      kind: "exact",
+      path: `${API_PREFIX}/worktrees/restore-archived`,
+      handler: routeHandler(async (body) => handleRestoreArchivedWorktree(ctx, body), { mutate: true }),
     },
     {
       kind: "exact",
@@ -3196,6 +3576,8 @@ export {
   handleConvertWorktreeSession,
   handleRemoveWorktree,
   handleRemovePreview,
+  handleArchiveWorktree,
+  handleRestoreArchivedWorktree,
   handoffRecords,
   dismissHandoff,
   inject,

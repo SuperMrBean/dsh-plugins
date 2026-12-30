@@ -211,6 +211,7 @@ const treeFixture = {
         },
       ],
       sessions: [{ id: "s5" }],
+      archivedWorktrees: [{ id: "archived-1", repo: "myapp", branch: "old/test", path: "/wt/myapp/old-test", archivedAt: "2026-12-29T10:00:00.000Z", sessions: [{ id: "s5", title: "已归档的原会话" }] }],
       workspaceId: "ws-main",
     },
   ],
@@ -268,6 +269,8 @@ const t = (key, params) => {
     "wtp.handoffDone": "已交接完成",
     "wtp.handoffFromParent": "原讨论会话 · 已转入 worktree",
     "wtp.handoffOpenChild": "打开实施会话",
+    "wtp.archivedWorktrees": "已归档 worktrees ({n})",
+    "wtp.archiveRestore": "恢复 worktree",
     "toast.archivedNotOpenable": "已归档对话暂时无法查看，请取消归档后查看",
   }
   if (params) return (zh[key] ?? key) + ":" + JSON.stringify(params)
@@ -365,6 +368,7 @@ const checks = [
   ["show archived reveals old worktree session", htmlShowArchived.includes("旧 worktree 已归档会话")],
   ["archived worktree session hidden by default", !html.includes("旧 worktree 已归档会话")],
   ["archived worktree session is marked/dimmed", htmlShowArchived.includes('aria-description="已归档对话暂时无法查看，请取消归档后查看"')],
+  ["archived worktrees collapsible section with count", html.includes("已归档 worktrees") && html.includes('aria-expanded="false"')],
   ["handoff status card is rendered", html.includes("dsh-wtp-handoff-card") && html.includes("已交接完成") && html.includes("打开实施会话")],
   ["worktree row plus button", (html.match(/<button[^>]*class="dsh-wtp-icon-btn"/g) || []).length >= 2],
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],
