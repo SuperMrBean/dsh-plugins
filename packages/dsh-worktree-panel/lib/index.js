@@ -358,6 +358,8 @@ function defaultManifest() {
     // enter-current = 兼容旧行为，同一会话只切工作目录；
     // new-session = 保留旧行为，在新 worktree 中另开空白会话。
     worktreeTaskMode: "fork",
+    // 临时会话快捷入口的目标工作区；空串表示按标题/目录名默认找 chat。
+    quickSessionWorkspaceId: "",
     repos: [],
   }
 }
@@ -1175,7 +1177,13 @@ async function buildTree(ctx) {
   } catch {
     /* registry unavailable */
   }
-  return { root: manifest.root, worktreeRoot: manifest.worktreeRoot ?? "", repos, workspaces }
+  return {
+    root: manifest.root,
+    worktreeRoot: manifest.worktreeRoot ?? "",
+    quickSessionWorkspaceId: typeof manifest.quickSessionWorkspaceId === "string" ? manifest.quickSessionWorkspaceId : "",
+    repos,
+    workspaces,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3323,7 +3331,12 @@ function modeOfRoot(worktreeRoot) {
 async function handleGetConfig(ctx) {
   const manifest = await loadManifest()
   const worktreeRoot = typeof manifest.worktreeRoot === "string" ? manifest.worktreeRoot : ""
-  return { worktreeRoot, mode: modeOfRoot(worktreeRoot), worktreeTaskMode: worktreeTaskModeOf(manifest) }
+  return {
+    worktreeRoot,
+    mode: modeOfRoot(worktreeRoot),
+    worktreeTaskMode: worktreeTaskModeOf(manifest),
+    quickSessionWorkspaceId: typeof manifest.quickSessionWorkspaceId === "string" ? manifest.quickSessionWorkspaceId : "",
+  }
 }
 
 /**
@@ -3335,8 +3348,9 @@ async function handleGetConfig(ctx) {
 async function handleSetConfig(ctx, body) {
   const hasRoot = body !== undefined && body !== null && Object.hasOwn(body, "worktreeRoot")
   const hasTaskMode = body !== undefined && body !== null && Object.hasOwn(body, "worktreeTaskMode")
-  if (!hasRoot && !hasTaskMode) {
-    return [400, { error: "请至少提供 worktreeRoot 或 worktreeTaskMode" }]
+  const hasQuickSession = body !== undefined && body !== null && Object.hasOwn(body, "quickSessionWorkspaceId")
+  if (!hasRoot && !hasTaskMode && !hasQuickSession) {
+    return [400, { error: "请至少提供 worktreeRoot、worktreeTaskMode 或 quickSessionWorkspaceId" }]
   }
   const value = body?.worktreeRoot
   if (hasRoot && value !== undefined && value !== null && typeof value !== "string") {
@@ -3345,6 +3359,15 @@ async function handleSetConfig(ctx, body) {
   const taskMode = body?.worktreeTaskMode
   if (hasTaskMode && (typeof taskMode !== "string" || !WORKTREE_TASK_MODES.includes(taskMode))) {
     return [400, { error: `worktreeTaskMode 必须是 ${WORKTREE_TASK_MODES.join(" 或 ")}` }]
+  }
+  const quickSessionWorkspaceId = String(body?.quickSessionWorkspaceId ?? "").trim()
+  if (hasQuickSession && body?.quickSessionWorkspaceId !== undefined && body?.quickSessionWorkspaceId !== null
+    && typeof body.quickSessionWorkspaceId !== "string") {
+    return [400, { error: "quickSessionWorkspaceId 必须是字符串" }]
+  }
+  if (hasQuickSession && quickSessionWorkspaceId !== "") {
+    const exists = (ctx.workspaceRegistry.list() ?? []).some((workspace) => String(workspace.id) === quickSessionWorkspaceId)
+    if (!exists) return [400, { error: `未找到所选工作区：${quickSessionWorkspaceId}` }]
   }
   const worktreeRoot = String(value ?? "").trim()
   if (hasRoot && worktreeRoot !== "" && !isSiblingRoot(worktreeRoot)) {
@@ -3359,12 +3382,14 @@ async function handleSetConfig(ctx, body) {
     manifest.worktreeRoot = isSiblingRoot(worktreeRoot) ? SIBLING_SENTINEL : worktreeRoot
   }
   if (hasTaskMode) manifest.worktreeTaskMode = taskMode
+  if (hasQuickSession) manifest.quickSessionWorkspaceId = quickSessionWorkspaceId
   await saveManifest(manifest)
   return [200, {
     ok: true,
     worktreeRoot: manifest.worktreeRoot,
     mode: modeOfRoot(manifest.worktreeRoot),
     worktreeTaskMode: worktreeTaskModeOf(manifest),
+    quickSessionWorkspaceId: typeof manifest.quickSessionWorkspaceId === "string" ? manifest.quickSessionWorkspaceId : "",
   }]
 }
 

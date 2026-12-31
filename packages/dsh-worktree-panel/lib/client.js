@@ -294,7 +294,7 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				retryHandoff: (sessionId) => post("/handoffs/retry", { sessionId }),
 				dismissHandoff: (sessionId) => post("/handoffs/dismiss", { sessionId }),
 				getConfig: () => fetch(prefix + "/config", { credentials: "same-origin" }).then(jsonOrThrow),
-				setConfig: (worktreeRoot) => post("/config", { worktreeRoot }),
+				setConfig: (body) => post("/config", typeof body === "string" ? { worktreeRoot: body } : body),
 				setWorktreeTaskMode: (worktreeTaskMode) => post("/config", { worktreeTaskMode }),
 				migrate: (body) => post("/migrate", body)
 			};
@@ -316,7 +316,10 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 					return value;
 				});
 			};
-			var [config, setConfigState] = (0, react.useState)({ worktreeRoot: "" });
+			var [config, setConfigState] = (0, react.useState)({
+				worktreeRoot: initialTree && typeof initialTree.worktreeRoot === "string" ? initialTree.worktreeRoot : "",
+				quickSessionWorkspaceId: initialTree && typeof initialTree.quickSessionWorkspaceId === "string" ? initialTree.quickSessionWorkspaceId : "",
+			});
 			var [actionError, setActionErrorState] = (0, react.useState)(null);
 			var setActionError = (message) => {
 				if (reloadRef.current !== null) reloadRef.current.error = message;
@@ -400,7 +403,10 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 						if (setGeneration !== state.setGeneration) return prev;
 						return nextTree;
 					});
-					setConfigState({ worktreeRoot: typeof t.worktreeRoot === "string" ? t.worktreeRoot : "" });
+					setConfigState({
+						worktreeRoot: typeof t.worktreeRoot === "string" ? t.worktreeRoot : "",
+						quickSessionWorkspaceId: typeof t.quickSessionWorkspaceId === "string" ? t.quickSessionWorkspaceId : "",
+					});
 					if (state.requestError !== null && state.error === state.requestError) {
 						state.error = null;
 						setActionError(null);
@@ -1056,8 +1062,17 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 		*   2. 目录名（basename）是 misc 的工作区；
 		* 都找不到时返回 undefined，调用方据此禁用按钮 —— 绝不在别的工作区里偷偷开会话。
 		*/
-		function __wtpQuickSessionTarget(workspaces) {
-			var want = "misc";
+		function __wtpQuickSessionTarget(workspaces, preferredId) {
+			var list = workspaces || [];
+			var preferred = String(preferredId || "").trim();
+			if (preferred !== "") {
+				for (var p = 0; p < list.length; p++) {
+					var selected = list[p];
+					if (String(selected.workspaceId || selected.id || "") === preferred) return selected;
+				}
+				return void 0;
+			}
+			var want = "chat";
 			var backslash = String.fromCharCode(92);
 			var basename = function (path) {
 				var s = String(path || "");
@@ -1066,7 +1081,6 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				return at === -1 ? s : s.slice(at + 1);
 			};
 			var byPath;
-			var list = workspaces || [];
 			for (var i = 0; i < list.length; i++) {
 				var w = list[i];
 				if (String(w.title || "").trim().toLowerCase() === want) return w;
@@ -1081,12 +1095,13 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 		*   startSession（uiWorkspace 注入的回调）、t。
 		* @returns 常驻在侧栏列表顶部的入口行。
 		*/
-		function __wtpQuickSessionRow({ workspaces, workspaceReady, startSession, t }) {
-			var target = __wtpQuickSessionTarget(workspaces);
+		function __wtpQuickSessionRow({ workspaces, workspaceReady, startSession, quickSessionWorkspaceId, t }) {
+			var target = __wtpQuickSessionTarget(workspaces, quickSessionWorkspaceId);
 			// 快照还没就绪时不要报「找不到 misc」：那一瞬间只是列表为空，
 			// 按未命中处理会让入口在首屏闪一下灰。
 			var missing = target === void 0 && workspaceReady !== false;
-			var title = target === void 0 ? "misc" : String(target.title || "misc");
+			var fallback = quickSessionWorkspaceId ? t("wtp.quickSessionUnset") : "chat";
+			var title = target === void 0 ? fallback : String(target.title || target.name || fallback);
 			var tip = t(missing ? "wtp.quickSessionMissing" : "wtp.quickSessionTooltip");
 			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Tooltip, {
 				label: tip,
@@ -1104,7 +1119,7 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 					children: [
 						(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconNewChatOutlineRegular, { size: 14 }),
 						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-quick-session-label", children: t("wtp.quickSession") }),
-						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-quick-session-hint", children: missing ? "misc" : title })
+						(0, react_jsx_runtime.jsx)("span", { className: "dsh-wtp-quick-session-hint", children: missing ? fallback : title })
 					]
 				})
 			});
@@ -1399,11 +1414,14 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 			});
 		}
 		/** 配置 worktree 落盘位置：项目内（默认）/ 主工作树同级 / 全局目录。 */
-		function __wtpConfigDialog({ config, onClose, wtp, t }) {
+		function __wtpConfigDialog({ config, workspaces, onClose, wtp, t }) {
 			var [mode, setMode] = (0, react.useState)(__wtpModeOfRoot(config.worktreeRoot));
 			var [path, setPath] = (0, react.useState)(config.worktreeRoot || "");
+			var [quickSessionWorkspaceId, setQuickSessionWorkspaceId] = (0, react.useState)(config.quickSessionWorkspaceId || "");
 			var [busy, setBusy] = (0, react.useState)(false);
 			var [error, setError] = (0, react.useState)(null);
+			var quickWorkspaces = Array.isArray(workspaces) ? workspaces : [];
+			var quickMissing = quickSessionWorkspaceId !== "" && !quickWorkspaces.some((w) => String(w.workspaceId || w.id || "") === quickSessionWorkspaceId);
 			var save = () => {
 				var root = mode === "global" ? path.trim() : mode === "sibling" ? __wtpSiblingSentinel : "";
 				if (busy) return;
@@ -1413,7 +1431,7 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 				}
 				setBusy(true);
 				setError(null);
-				wtp.api.setConfig(root).then(() => {
+				wtp.api.setConfig({ worktreeRoot: root, quickSessionWorkspaceId }).then(() => {
 					wtp.reloadDebounced(true);
 					onClose();
 				}).catch((err) => {
@@ -1452,6 +1470,20 @@ window.__ModuleLoader__.load({id:`dsh-worktree-panel`,factory:require=>{var modu
 								}),
 								(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-config-desc", children: t("wtp.configModeGlobalDesc") })
 							] }),
+					(0, react_jsx_runtime.jsx)("div", { className: "dsh-wtp-dialog-section", children: t("wtp.quickSessionWorkspace") }),
+					(0, react_jsx_runtime.jsx)("select", {
+						className: "dsh-wtp-input dsh-wtp-select-box",
+						value: quickSessionWorkspaceId,
+						onChange: (e) => setQuickSessionWorkspaceId(e.target.value),
+						children: [
+							(0, react_jsx_runtime.jsx)("option", { value: "", children: t("wtp.quickSessionWorkspaceDefault") }),
+							...(quickMissing ? [(0, react_jsx_runtime.jsx)("option", { value: quickSessionWorkspaceId, children: t("wtp.quickSessionUnset") })] : []),
+							...quickWorkspaces.map((w) => (0, react_jsx_runtime.jsx)("option", {
+								value: String(w.workspaceId || w.id || ""),
+								children: String(w.title || w.name || w.path || w.workspaceId || w.id)
+							}, String(w.workspaceId || w.id || "")))
+						]
+					}),
 					(0, react_jsx_runtime.jsxs)("div", { className: "dsh-wtp-dialog-actions", children: [
 						(0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsh-wtp-btn-ghost", onClick: onClose, children: t("wtp.cancel") }),
 						(0, react_jsx_runtime.jsx)("button", {
@@ -2379,6 +2411,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 						workspaces,
 						workspaceReady,
 						startSession,
+						quickSessionWorkspaceId: wtp.config.quickSessionWorkspaceId,
 						t
 					}),
 					(0, react_jsx_runtime.jsxs)("div", {
@@ -2856,6 +2889,7 @@ function SessionTree({list,useSessionStatus,startSession,open,workspaces,ungroup
 							: wtp.dialog.type === "config"
 								? (0, react_jsx_runtime.jsx)(__wtpConfigDialog, {
 									config: wtp.config,
+									workspaces,
 									onClose: () => wtp.setDialog(null),
 									wtp,
 									t
@@ -2901,8 +2935,11 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.removeFromGroup": "移出分组",
 			"wtp.collapseAll": "收起全部",
 			"wtp.quickSession": "临时会话",
-			"wtp.quickSessionTooltip": "在 misc 工作区新建会话",
-			"wtp.quickSessionMissing": "未找到 misc 工作区（标题或目录名）",
+			"wtp.quickSessionTooltip": "在临时会话工作区新建会话",
+			"wtp.quickSessionMissing": "未找到临时会话工作区（默认 chat，可在设置中选择）",
+			"wtp.quickSessionWorkspace": "临时会话工作区",
+			"wtp.quickSessionWorkspaceDefault": "默认（自动查找 chat）",
+			"wtp.quickSessionUnset": "配置的工作区不可用",
 			"wtp.reveal": "在侧栏中定位",
 			"wtp.currentBranch": "当前分支",
 			"wtp.clean": "干净",
@@ -3032,8 +3069,11 @@ function FlatList({list,sessionIds,rowState,onLeaveArchivedOnly,useSessionStatus
 			"wtp.removeFromGroup": "Remove from group",
 			"wtp.collapseAll": "Collapse all",
 			"wtp.quickSession": "Scratch session",
-			"wtp.quickSessionTooltip": "New session in the misc workspace",
-			"wtp.quickSessionMissing": "No misc workspace found (title or directory name)",
+			"wtp.quickSessionTooltip": "New session in the scratch-session workspace",
+			"wtp.quickSessionMissing": "No scratch-session workspace found (defaults to chat; choose one in settings)",
+			"wtp.quickSessionWorkspace": "Scratch-session workspace",
+			"wtp.quickSessionWorkspaceDefault": "Default (find chat automatically)",
+			"wtp.quickSessionUnset": "Configured workspace unavailable",
 			"wtp.reveal": "Reveal in sidebar",
 			"wtp.currentBranch": "Current branch",
 			"wtp.clean": "Clean",

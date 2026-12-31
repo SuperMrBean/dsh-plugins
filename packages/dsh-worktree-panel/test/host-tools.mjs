@@ -56,6 +56,8 @@ await writeFile(join(dshHome, "worktree-panel.json"), JSON.stringify({
 const {
   agentTreePayload,
   apply,
+  handleGetConfig,
+  handleSetConfig,
   handleWorktreeList,
   handleWorktreeSession,
 } = await import(`../lib/index.js?host-tools=${Date.now()}`)
@@ -137,6 +139,18 @@ const ctx = {
     return undefined
   },
 }
+
+const defaultConfig = await handleGetConfig(ctx)
+assert.equal(defaultConfig.quickSessionWorkspaceId, "", "quick-session workspace defaults to the chat lookup")
+const [quickSetCode, quickSet] = await handleSetConfig(ctx, { quickSessionWorkspaceId: "ws-notes" })
+assert.equal(quickSetCode, 200, quickSet.error)
+assert.equal(quickSet.quickSessionWorkspaceId, "ws-notes")
+assert.equal((await handleGetConfig(ctx)).quickSessionWorkspaceId, "ws-notes")
+const [quickMissingCode, quickMissing] = await handleSetConfig(ctx, { quickSessionWorkspaceId: "ws-missing" })
+assert.equal(quickMissingCode, 400, quickMissing.error)
+const [quickResetCode, quickReset] = await handleSetConfig(ctx, { quickSessionWorkspaceId: "" })
+assert.equal(quickResetCode, 200, quickReset.error)
+assert.equal(quickReset.quickSessionWorkspaceId, "")
 
 try {
   const listed = JSON.parse(await handleWorktreeList(ctx, {}))

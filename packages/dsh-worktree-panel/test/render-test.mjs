@@ -172,8 +172,9 @@ const workspacesState = {
     // /tree 将 s4 归入分支。主工作树只能显示一次，不能同时兜底再显示。
     { workspaceId: "ws-main", title: "myapp", createdAt: now, sessionIds: ["s1", "s4", "s5"] },
     { workspaceId: "ws-feature", title: "myapp/feature-01", createdAt: now, sessionIds: ["s2", "s3"] },
-    // 「临时会话」入口的目标：非 git 的 misc 工作区。
-    { workspaceId: "ws-misc", title: "misc", path: "/Users/you/lab/misc", createdAt: now, sessionIds: [] },
+    // 「临时会话」默认目标：标题是 chat 的工作区（可在设置中选择其他工作区）。
+    { workspaceId: "ws-chat", title: "chat", path: "/Users/you/lab/chat", createdAt: now, sessionIds: [] },
+    { workspaceId: "ws-notes", title: "notes", path: "/Users/you/lab/notes", createdAt: now, sessionIds: [] },
   ],
   archivedSessionIds: ["s5", "s6"],
 }
@@ -264,8 +265,8 @@ const t = (key, params) => {
     "sessions.expand": "展开其余 {n} 个会话",
     "sessions.collapse": "收起",
     "wtp.quickSession": "临时会话",
-    "wtp.quickSessionTooltip": "在 misc 工作区新建会话",
-    "wtp.quickSessionMissing": "未找到 misc 工作区（标题或目录名）",
+    "wtp.quickSessionTooltip": "在临时会话工作区新建会话",
+    "wtp.quickSessionMissing": "未找到临时会话工作区（默认 chat，可在设置中选择）",
     "wtp.handoffDone": "已交接完成",
     "wtp.handoffFromParent": "原讨论会话 · 已转入 worktree",
     "wtp.handoffOpenChild": "打开实施会话",
@@ -339,10 +340,14 @@ const htmlShowArchived = ReactDOMServer.renderToString(
     useStore: (selector) => selector({ ...viewState, archivedFilter: "show" }),
   }),
 )
+const configuredFixture = { ...treeFixture, quickSessionWorkspaceId: "ws-notes" }
+fakeWindow.__wtpInitialTree = configuredFixture
+const htmlConfiguredQuick = ReactDOMServer.renderToString(React.createElement(WorkspaceBrowser, props))
+fakeWindow.__wtpInitialTree = treeFixture
 
-// 目标缺失：没有 misc 工作区时入口必须是置灰态（aria-disabled），
+// 目标缺失：没有 chat 工作区时入口必须是置灰态（aria-disabled），
 // 且绝不能变成「在最近的工作区开会话」。
-const noMiscState = { ...workspacesState, items: workspacesState.items.filter((workspace) => workspace.title !== "misc") }
+const noMiscState = { ...workspacesState, items: workspacesState.items.filter((workspace) => workspace.title !== "chat") }
 let htmlNoMisc = ""
 try {
   htmlNoMisc = ReactDOMServer.renderToString(
@@ -375,11 +380,12 @@ const checks = [
   ["no duplicate new-session row", !/>\+ 新会话</.test(html)],
   ["dialog closed by default", !html.includes("创建分支") && !html.includes("Create branch")],
   ["quick session row rendered", html.includes('class="dsh-wtp-quick-session"')],
-  ["quick session tooltip names misc", html.includes("在 misc 工作区新建会话")],
-  ["quick session hint is misc", /dsh-wtp-quick-session-hint[^>]*>misc</.test(html)],
+  ["quick session uses configured workspace tooltip", html.includes("在临时会话工作区新建会话")],
+  ["quick session default hint is chat", /dsh-wtp-quick-session-hint[^>]*>chat</.test(html)],
+  ["quick session configured workspace overrides chat", /dsh-wtp-quick-session-hint[^>]*>notes</.test(htmlConfiguredQuick)],
   ["quick session resolved a workspace", !html.includes("dsh-wtp-quick-session-missing")],
   ["quick session missing state", htmlNoMisc.includes("dsh-wtp-quick-session-missing") && htmlNoMisc.includes('aria-disabled="true"')],
-  ["quick session missing tooltip", htmlNoMisc.includes("未找到 misc 工作区")],
+  ["quick session missing tooltip", htmlNoMisc.includes("未找到临时会话工作区")],
 ]
 let failed = 0
 if (process.env.DUMP_HTML) console.log("--- html head ---\n" + html.slice(0, 2000) + "\n---")
